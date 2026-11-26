@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DATAOPS_DB_NAME:-dataops}
+      POSTGRES_USER: ${DATAOPS_DB_USER:-dataops}
+      POSTGRES_PASSWORD: ${DATAOPS_DB_PASSWORD:-dataops-local}
+    ports:
+      - "127.0.0.1:${DATAOPS_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    mem_limit: 512m
+    restart: unless-stopped
+volumes:
+  postgres_data:

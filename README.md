@@ -1,0 +1,132 @@
+# DataOps AI
+
+DataOps AI is a local-first platform for investigating data pipeline failures. The
+goal is to bring pipeline metadata, logs, SQL, repository context, and runbooks
+into one workflow so operators can identify root causes and approve remediation.
+
+Phase 1 provides a FastAPI service, Typer CLI, one-turn agent, typed tool
+registry, PostgreSQL schema, and observability. The chat endpoint routes
+recognized host-information and current-time questions to typed tools. Other
+questions go to the configured model in a single turn.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    Client["Local CLI or browser"] --> API["FastAPI"]
+    API --> Agent["DataOps agent"]
+    Agent --> Provider["LLM provider interface"]
+    Provider --> Ollama["Native Ollama"]
+    API --> Tools["Typed tool registry"]
+    Tools --> Builtins["System info and UTC time"]
+    API --> DB["PostgreSQL in Docker Compose"]
+    API --> Obs["JSON logs and Prometheus metrics"]
+```
+
+See [architecture](docs/architecture.md) for dependency boundaries, configuration,
+and the approval design.
+
+## Requirements and Apple Silicon setup
+
+Use Python 3.12 or later, uv, Git, Docker Desktop with Compose v2, and a native
+Ollama installation for chat. On Apple Silicon, keep Python and Ollama native and
+run only PostgreSQL in Compose. The PostgreSQL container has a 512 MiB memory
+limit. On a 16 GB Mac, start with a small model and run one interactive request
+at a time.
+
+Install missing development tools with Homebrew. Start Docker Desktop before
+starting PostgreSQL.
+
+```sh
+brew install uv python@3.12
+brew install --cask docker-desktop  # if Docker Desktop is missing
+```
+
+## Ollama setup
+
+```sh
+brew install ollama
+ollama serve
+```
+
+In another terminal, choose an Ollama model and pull it, for example
+`ollama pull qwen2.5:3b`. Set `DATAOPS_OLLAMA_MODEL` in `.env` to the installed
+name and tag. The model remains optional at startup. Model-backed questions
+return a configuration error until it is set. The default Ollama URL is
+`http://localhost:11434`.
+
+## Development setup
+
+```sh
+cd ~/projects/dataops-ai
+make bootstrap
+make infra-up
+make db-migrate
+make dev
+```
+
+`make bootstrap` copies `.env.example` to `.env` on first run and installs locked
+dependencies. To use an existing Python 3.12+ interpreter, pass
+`make bootstrap PYTHON=/path/to/python3`.
+
+PostgreSQL listens on `127.0.0.1:5432` by default. `make infra-down` stops Compose
+and preserves the named volume. Set matching connection variables in `.env` before
+initializing a new volume. PostgreSQL applies its initialization credentials only
+when creating the database.
+
+The API binds to `127.0.0.1:8000`. Interactive API docs are at
+[Swagger](http://127.0.0.1:8000/docs). Prometheus metrics are at
+[`/metrics`](http://127.0.0.1:8000/metrics).
+
+## CLI and API examples
+
+```sh
+uv run dataops health
+uv run dataops info
+uv run dataops tools
+uv run dataops ask "Explain this DataOps environment"
+
+curl -i http://127.0.0.1:8000/health
+curl -i http://127.0.0.1:8000/ready
+curl http://127.0.0.1:8000/v1/system/info
+curl http://127.0.0.1:8000/v1/tools
+curl http://127.0.0.1:8000/v1/agent/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"What can you tell me about this DataOps environment?"}'
+```
+
+`/health` reports process liveness. `/ready` reports database and provider
+status independently and returns HTTP 503 when either dependency is degraded.
+Every response includes an `X-Request-ID` header. Chat also returns the ID in
+its JSON payload. Tool-backed responses list the executed tools and return
+`model: null`. The model is optional for these requests.
+
+## Tests
+
+```sh
+make test
+make lint
+make typecheck
+make format
+DATAOPS_TEST_POSTGRES=1 uv run pytest -m postgres
+```
+
+The default tests use local fixtures or mocked providers. Start PostgreSQL and
+apply migrations before running the opt-in database test. See the
+[development guide](docs/development.md) for configuration and commands.
+
+## Security
+
+The default deployment uses loopback. Authentication and transport security are
+prerequisites for exposing the API to other devices. The agent selects built-in
+tools from recognized question patterns and executes them through the registry.
+Tools accept typed arguments and the registry rejects
+all write risks. Future write actions will require a human decision bound to the
+proposed tool and exact arguments. System information is limited to hostname,
+OS, architecture, and Python version. JSON logs omit prompts and answers.
+Persistence of successful model-backed chats is opt-in via `DATAOPS_STORE_AGENT_RUNS`.
+
+## Roadmap
+
+This release covers Phase 1. The [roadmap](docs/roadmap.md) lists planned phases
+and the explicit authorization required to start each phase.

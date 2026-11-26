@@ -1,0 +1,24 @@
+from datetime import datetime
+from typing import Annotated, Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, Field, StringConstraints
+
+
+class AgentRequest(BaseModel):
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
+    ]
+
+
+class AgentResponse(BaseModel):
+    request_id: UUID
+    answer: str
+    model: str | None
+    latency_ms: int = Field(ge=0)
+    tools_called: list[str]
+    timestamp: datetime
+
+
+class Agent(Protocol):
+    async def ask(self, request: AgentRequest, request_id: UUID) -> AgentResponse: ...
