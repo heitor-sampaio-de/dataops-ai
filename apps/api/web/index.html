@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>DataOps AI</title>
+  <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">D</span><h1>DataOps AI</h1></div>
+    <button id="lock" class="quiet" type="button" hidden>Lock</button>
+  </header>
+  <main>
+    <section id="login" class="panel login" hidden>
+      <h2>Unlock DataOps AI</h2>
+      <form id="login-form">
+        <label for="token">API token</label>
+        <input id="token" type="password" required autocomplete="off" spellcheck="false">
+        <button type="submit">Unlock</button>
+      </form>
+    </section>
+    <p id="notice" role="status" class="notice" hidden></p>
+    <div id="workspace" hidden>
+      <nav aria-label="Workspace" class="nav">
+        <button data-view="chat" aria-current="page" type="button">Chat</button>
+        <button data-view="status" type="button">System status</button>
+        <button data-view="tools" type="button">Tools</button>
+      </nav>
+      <section id="chat" class="chat-layout">
+        <aside class="panel history">
+          <div class="section-head"><h2>Conversations</h2><button id="new" type="button">New</button></div>
+          <ul id="sessions"></ul>
+        </aside>
+        <div class="panel thread">
+          <div class="section-head"><h2 id="thread-title">New conversation</h2></div>
+          <div id="messages" class="messages" aria-live="polite">
+            <p class="muted">Ask about this host or start a new conversation.</p>
+          </div>
+          <form id="composer">
+            <label for="prompt" class="sr-only">Ask DataOps AI</label>
+            <textarea id="prompt" rows="2" maxlength="8000" placeholder="Ask DataOps AI…" required></textarea>
+            <button type="submit">Send</button>
+          </form>
+        </div>
+      </section>
+      <section id="status" class="panel details" hidden>
+        <div class="section-head"><h2>System status</h2><button id="refresh" type="button">Refresh</button></div>
+        <dl id="status-values"></dl>
+      </section>
+      <section id="tools" class="panel details" hidden>
+        <div class="section-head"><h2>Registered tools</h2></div>
+        <ul id="tool-list"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

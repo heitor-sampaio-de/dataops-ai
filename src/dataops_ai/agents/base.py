@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, StringConstraints
 
 
-class AgentRequest(BaseModel):
+class AgentRequest(BaseModel, extra="forbid"):
     message: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)
     ]

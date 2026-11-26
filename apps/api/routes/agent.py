@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api.dependencies.runtime import RuntimeDependency
+from apps.api.dependencies.runtime import Runtime, RuntimeDependency
 from dataops_ai.agents.base import AgentRequest, AgentResponse
 from dataops_ai.db.models import AgentRun
 from dataops_ai.llm.base import LLMError
@@ -18,11 +18,23 @@ router = APIRouter(prefix="/v1/agent")
 async def chat(
     body: AgentRequest, request: Request, runtime: RuntimeDependency
 ) -> AgentResponse:
+    return await run_agent(
+        body, UUID(request.state.request_id), runtime, store_run=True
+    )
+
+
+async def run_agent(
+    body: AgentRequest, request_id: UUID, runtime: Runtime, *, store_run: bool = False
+) -> AgentResponse:
     outcome = "error"
     with AGENT_DURATION.time():
         try:
-            response = await runtime.agent.ask(body, UUID(request.state.request_id))
-            if runtime.settings.store_agent_runs and response.model is not None:
+            response = await runtime.agent.ask(body, request_id)
+            if (
+                store_run
+                and runtime.settings.store_agent_runs
+                and response.model is not None
+            ):
                 async with AsyncSession(runtime.database) as session, session.begin():
                     session.add(
                         AgentRun(

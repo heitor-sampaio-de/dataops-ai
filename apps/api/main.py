@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from re import fullmatch
 from time import perf_counter
 from uuid import uuid4
 
@@ -7,9 +8,13 @@ import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.cors import CORSMiddleware
 
+from apps.api.dependencies.auth import Security
+from apps.api.dependencies.limits import BodyLimit
 from apps.api.dependencies.runtime import Runtime
-from apps.api.routes import agent, health, system
+from apps.api.routes import agent, auth, chat, health, system, web
 from dataops_ai.agents.dataops_agent import DataOpsAgent
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.session import create_engine
@@ -36,9 +41,11 @@ class UnsupportedProvider:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    config = settings if settings is not None else Settings()
+    security = Security()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        config = settings if settings is not None else Settings()
         configure_logging()
         database = create_engine(config)
         tools = ToolRegistry()
@@ -68,7 +75,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await database.dispose()
 
-    application = FastAPI(title="DataOps AI", version="0.1.0", lifespan=lifespan)
+    application = FastAPI(
+        title="DataOps AI",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=None if config.api_auth_enabled else "/docs",
+        redoc_url=None,
+    )
+    application.state.security = security
+    application.add_middleware(BodyLimit)
 
     @application.middleware("http")
     async def correlate(
@@ -80,7 +95,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         start = perf_counter()
         try:
             try:
-                response = await call_next(request)
+                path = request.url.path
+                preflight = (
+                    request.method == "OPTIONS"
+                    and "access-control-request-method" in (request.headers)
+                )
+                denied = None if preflight else security.authorize(request, config)
+                chat_request = request.method == "POST" and (
+                    path.rstrip("/") == "/v1/agent/chat"
+                    or fullmatch(r"/v1/chat/sessions/[^/]+/messages/?", path)
+                    is not None
+                )
+                if denied is None and chat_request and not security.chat.allow():
+                    denied = security.limited("chat")
+                response = denied if denied is not None else await call_next(request)
+                if request.url.path.startswith("/v1/"):
+                    response.headers["Cache-Control"] = "no-store"
             except Exception as exc:
                 logger.error(
                     "http_request_failed",
@@ -88,6 +118,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 response = JSONResponse(
                     {"detail": "Internal server error."}, status_code=500
+                )
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Permissions-Policy"] = (
+                "camera=(), microphone=(), geolocation=()"
+            )
+            response.headers["X-Frame-Options"] = "DENY"
+            if request.url.path != "/docs" or config.api_auth_enabled:
+                response.headers.setdefault(
+                    "Content-Security-Policy",
+                    "default-src 'none'; frame-ancestors 'none'",
                 )
             response.headers["X-Request-ID"] = str(correlation_id)
             route = request.scope.get("route")
@@ -113,16 +154,38 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return JSONResponse(
             {
                 "detail": [
-                    {"loc": error["loc"], "type": error["type"]}
+                    {
+                        "loc": ("body",)
+                        if error["type"] == "extra_forbidden"
+                        else error["loc"],
+                        "type": error["type"],
+                    }
                     for error in exc.errors()
                 ]
             },
             status_code=422,
         )
 
+    @application.exception_handler(SQLAlchemyError)
+    async def unavailable_storage(
+        request: Request, exc: SQLAlchemyError
+    ) -> JSONResponse:
+        logger.warning("storage_unavailable")
+        return JSONResponse({"detail": "Storage is unavailable."}, status_code=503)
+
+    if config.cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=config.cors_origins,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
+    application.include_router(auth.router)
     application.include_router(health.router)
     application.include_router(system.router)
     application.include_router(agent.router)
+    application.include_router(chat.router)
+    application.include_router(web.router)
     return application
 
 

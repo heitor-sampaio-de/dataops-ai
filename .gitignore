@@ -10,3 +10,24 @@ __pycache__/
 .DS_Store
 build/
 dist/
+
+# Local secrets and runtime artifacts
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.ssh/
+.ollama/
+.docker/
+*.log
+*.dump
+*.sql.gz
+*.sqlite*
+*.gguf
+*.safetensors
+Docker.raw*
+pgdata/
+postgres_data/
+backups/

@@ -74,9 +74,22 @@ and preserves the named volume. Set matching connection variables in `.env` befo
 initializing a new volume. PostgreSQL applies its initialization credentials only
 when creating the database.
 
-The API binds to `127.0.0.1:8000`. Interactive API docs are at
+The API binds to `127.0.0.1:8000`. With authentication disabled, interactive API docs are at
 [Swagger](http://127.0.0.1:8000/docs). Prometheus metrics are at
 [`/metrics`](http://127.0.0.1:8000/metrics).
+
+## Web UI and private access
+
+Open [DataOps AI](http://127.0.0.1:8000/) for chat, conversation history,
+system status, and registered tools. Browser sessions store completed turns in
+PostgreSQL. Use `make serve` for unattended operation and follow the
+[remote access guide](docs/remote-access.md) for Tailscale HTTPS, token
+authentication, and a macOS LaunchAgent example.
+
+`GET /v1/status` returns service and dependency status with safe runtime
+metadata. The session API supports creating and listing conversations at
+`/v1/chat/sessions`, reading one conversation at `/v1/chat/sessions/{id}`,
+and posting a turn to `/v1/chat/sessions/{id}/messages`.
 
 ## CLI and API examples
 
@@ -117,6 +130,9 @@ apply migrations before running the opt-in database test. See the
 
 ## Security
 
+See the [deployment security guide](docs/security.md) for authentication,
+Tailscale access controls, diagnostics, and the threat model.
+
 The default deployment uses loopback. Authentication and transport security are
 prerequisites for exposing the API to other devices. The agent selects built-in
 tools from recognized question patterns and executes them through the registry.
@@ -128,5 +144,5 @@ Persistence of successful model-backed chats is opt-in via `DATAOPS_STORE_AGENT_
 
 ## Roadmap
 
-This release covers Phase 1. The [roadmap](docs/roadmap.md) lists planned phases
-and the explicit authorization required to start each phase.
+Phase 1 is completed. See the [roadmap](docs/roadmap.md) for Phase 2 status and
+the explicit authorization required to start each phase.

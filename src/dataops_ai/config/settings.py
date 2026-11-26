@@ -1,6 +1,8 @@
-from typing import Annotated
+from ipaddress import ip_address
+from typing import Annotated, Self
+from urllib.parse import urlsplit
 
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -22,8 +24,68 @@ class Settings(BaseSettings):
     db_name: str = "dataops"
     db_user: str = "dataops"
     db_password: SecretStr = SecretStr("dataops-local")
+    api_host: str = "127.0.0.1"
+    api_port: Annotated[int, Field(ge=1, le=65535)] = 8000
+    api_auth_enabled: bool = False
+    api_token: SecretStr = SecretStr("")
+    api_public_health: bool = False
+    allowed_origins: str = ""
     api_url: HttpUrl = HttpUrl("http://127.0.0.1:8000")
     store_agent_runs: bool = False
+
+    @model_validator(mode="after")
+    def validate_api_security(self) -> Self:
+        try:
+            loopback = ip_address(self.api_host).is_loopback
+        except ValueError:
+            if self.api_host != "localhost":
+                raise ValueError(
+                    "DATAOPS_API_HOST must be an IP address or localhost."
+                ) from None
+            loopback = True
+        if not loopback and not self.api_auth_enabled:
+            raise ValueError(
+                "Non-loopback API binding requires DATAOPS_API_AUTH_ENABLED=true."
+            )
+        if self.api_auth_enabled:
+            token = self.api_token.get_secret_value()
+            if (
+                len(token) < 32
+                or len(token) > 128
+                or len(set(token)) < 12
+                or not token.isascii()
+                or not token.isprintable()
+                or " " in token
+            ):
+                raise ValueError(
+                    "Set a high-entropy token with 32–128 printable ASCII characters."
+                )
+        for value in self.cors_origins:
+            origin = urlsplit(value)
+            if (
+                origin.scheme not in {"https", "http"}
+                or not origin.hostname
+                or origin.username is not None
+                or "*" in value
+                or value != f"{origin.scheme}://{origin.netloc}"
+            ):
+                raise ValueError(
+                    "Configure exact HTTP(S) CORS origins without paths or wildcards."
+                )
+            if origin.scheme == "http":
+                try:
+                    origin_loopback = ip_address(origin.hostname).is_loopback
+                except ValueError:
+                    origin_loopback = origin.hostname == "localhost"
+                if not origin_loopback:
+                    raise ValueError("Non-loopback CORS origins must use HTTPS.")
+        return self
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [
+            value.strip() for value in self.allowed_origins.split(",") if value.strip()
+        ]
 
     @property
     def database_url(self) -> URL:

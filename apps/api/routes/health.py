@@ -5,7 +5,7 @@ from fastapi import APIRouter, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
-from apps.api.dependencies.runtime import RuntimeDependency
+from apps.api.dependencies.runtime import Runtime, RuntimeDependency
 from dataops_ai.db.session import database_readiness
 
 router = APIRouter()
@@ -21,11 +21,16 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/ready", responses={503: {"model": Readiness}})
-async def ready(response: Response, runtime: RuntimeDependency) -> Readiness:
+async def probe_dependencies(runtime: Runtime) -> tuple[str, str]:
     database, provider = await asyncio.gather(
         database_readiness(runtime.database), runtime.provider_readiness()
     )
+    return database, provider
+
+
+@router.get("/ready", responses={503: {"model": Readiness}})
+async def ready(response: Response, runtime: RuntimeDependency) -> Readiness:
+    database, provider = await probe_dependencies(runtime)
     status: Literal["ok", "degraded"] = (
         "ok" if database == provider == "ok" else "degraded"
     )

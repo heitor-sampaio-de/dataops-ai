@@ -5,6 +5,7 @@ from pydantic import BaseModel, ValidationError
 
 from dataops_ai.llm.base import LLMConfigurationError, LLMUnavailable
 from dataops_ai.llm.models import LLMResponse, Message
+from dataops_ai.observability.logging import logger
 from dataops_ai.observability.metrics import LLM_DURATION, LLM_REQUESTS
 
 
@@ -90,3 +91,7 @@ class OllamaProvider:
                 ) from None
             finally:
                 LLM_REQUESTS.labels("ollama", outcome).inc()
+                logger.info(
+                    "llm_request_finished",
+                    extra={"fields": {"provider": "ollama", "outcome": outcome}},
+                )

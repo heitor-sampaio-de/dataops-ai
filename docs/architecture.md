@@ -35,3 +35,21 @@ The API remains an ordinary ASGI app and selects network dependencies through
 environment configuration. A future container or Kubernetes deployment can
 supply external PostgreSQL and LLM endpoints and use separate liveness and
 readiness probes. Add authentication and TLS before enabling remote access.
+
+## Web access and conversation history
+
+FastAPI serves same-origin HTML, CSS, and JavaScript. A bearer-token check
+protects API operations, documentation, and metrics when enabled. The static
+UI can load before authentication and fetches data only after authorization.
+The app defaults to loopback. Tailscale Serve can terminate HTTPS in front of
+the loopback app. PostgreSQL and Ollama keep local addresses.
+
+Session routes reuse the existing agent. The service saves each completed user
+and assistant pair in one database transaction with the assistant's model,
+latency, and executed tool names. Concurrent turns serialize their writes
+within a session. History is for display and is not replayed into the model.
+The token grants access to the entire instance, including all chat history.
+
+Each turn associates its request ID with a chat session ID and a preallocated
+assistant message ID. Tool and LLM events use the same correlation context.
+Application logs omit credentials, prompts, responses, and tool results.

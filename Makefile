@@ -1,13 +1,16 @@
 UV ?= uv
 PYTHON ?= 3.12
-.PHONY: bootstrap dev test lint typecheck format infra-up infra-down db-migrate health
+.PHONY: bootstrap dev serve test lint typecheck format infra-up infra-down db-migrate health
 
 bootstrap:
 	test -f .env || cp .env.example .env
 	$(UV) sync --locked --python $(PYTHON)
 
 dev:
-	$(UV) run --locked uvicorn apps.api.main:app --host 127.0.0.1 --port 8000 --no-access-log
+	$(UV) run --locked python -m apps.api.server --dev
+
+serve:
+	$(UV) run --locked python -m apps.api.server
 
 test:
 	$(UV) run --locked pytest
@@ -22,7 +25,7 @@ format:
 	$(UV) run --locked ruff format .
 
 infra-up:
-	docker compose up -d --wait postgres
+	docker compose up -d --build --wait postgres
 
 infra-down:
 	docker compose down

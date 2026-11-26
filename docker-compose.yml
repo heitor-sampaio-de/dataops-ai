@@ -1,6 +1,10 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: dataops-postgres:17-alpine
+    build:
+      context: ./docker/postgres
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ${DATAOPS_DB_NAME:-dataops}
       POSTGRES_USER: ${DATAOPS_DB_USER:-dataops}

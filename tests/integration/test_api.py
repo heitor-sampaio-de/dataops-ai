@@ -21,7 +21,7 @@ class Provider:
 
 def test_health_tools_and_metrics() -> None:
     app = create_app(Settings(ollama_model=""))
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.get("/health")
         assert response.json() == {"status": "ok"}
         UUID(response.headers["X-Request-ID"])
@@ -49,7 +49,7 @@ def test_readiness(
 
     monkeypatch.setattr("apps.api.routes.health.database_readiness", database_check)
     app = create_app(Settings())
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         app.dependency_overrides[get_runtime] = lambda: replace(
             app.state.runtime, provider_readiness=provider_check
         )
@@ -63,7 +63,7 @@ def test_readiness(
 
 def test_chat_configuration_and_validation() -> None:
     app = create_app(Settings(ollama_model=""))
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         response = client.post("/v1/agent/chat", json={"message": "hello"})
         assert response.status_code == 503
         assert "DATAOPS_OLLAMA_MODEL" in response.json()["detail"]
@@ -74,7 +74,7 @@ def test_chat_configuration_and_validation() -> None:
 
 def test_chat_success() -> None:
     app = create_app(Settings(store_agent_runs=False))
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         app.dependency_overrides[get_runtime] = lambda: replace(
             app.state.runtime, agent=DataOpsAgent(Provider(), app.state.runtime.tools)
         )
@@ -93,7 +93,7 @@ def test_chat_success() -> None:
 
 def test_chat_executes_registered_tools_without_provider() -> None:
     app = create_app(Settings(ollama_model=""))
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         info = client.get("/v1/system/info").json()
         machine = client.post(
             "/v1/agent/chat", json={"message": "What machine are you running on?"}
