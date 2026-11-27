@@ -22,7 +22,7 @@ READER_ENV = Path(".env.playground")
 PASSWORD_FILE = Path(".playground-runtime/passwords.json")
 SEED = Path(__file__).resolve().parents[3] / "playground/sql/seed.sql"
 FAILURES = {
-    "customer_sync": {"api_failure", "timeout"},
+    "customer_sync": {"api_failure", "timeout", "unexpected_null"},
     "orders_daily": {
         "schema_drift",
         "unexpected_null",

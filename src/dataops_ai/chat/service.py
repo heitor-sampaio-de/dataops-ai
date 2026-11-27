@@ -102,6 +102,11 @@ class ChatHistory:
                 model=response.model,
                 latency_ms=response.latency_ms,
                 tools_called=response.tools_called,
+                investigation=(
+                    response.investigation.model_dump(mode="json")
+                    if response.investigation
+                    else None
+                ),
                 request_id=response.request_id,
                 created_at=now + timedelta(microseconds=1),
             )

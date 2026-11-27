@@ -77,8 +77,23 @@ class ChatMessage(Base):
     latency_ms: Mapped[int | None]
     request_id: Mapped[UUID]
     tools_called: Mapped[list[str]] = mapped_column(JSON, default=list)
+    investigation: Mapped[dict[str, object] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant')", name="ck_chat_message_role"),
     )
+
+
+class InvestigationRecord(Base):
+    __tablename__ = "investigations"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    incident_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("incidents.id", ondelete="SET NULL")
+    )
+    session_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    report: Mapped[dict[str, object]] = mapped_column(JSON)

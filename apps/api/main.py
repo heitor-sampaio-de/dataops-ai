@@ -14,7 +14,16 @@ from starlette.middleware.cors import CORSMiddleware
 from apps.api.dependencies.auth import Security
 from apps.api.dependencies.limits import BodyLimit
 from apps.api.dependencies.runtime import Runtime
-from apps.api.routes import agent, auth, chat, health, playground, system, web
+from apps.api.routes import (
+    agent,
+    auth,
+    chat,
+    health,
+    investigations,
+    playground,
+    system,
+    web,
+)
 from dataops_ai.agents.baseline_planner import BaselinePlanner
 from dataops_ai.agents.dataops_agent import DataOpsAgent
 from dataops_ai.config.settings import Settings
@@ -81,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     ),
                     tools,
                     provider.readiness,
+                    provider if isinstance(provider, OllamaProvider) else None,
                 )
                 yield
         finally:
@@ -113,7 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 denied = None if preflight else security.authorize(request, config)
                 chat_request = request.method == "POST" and (
-                    path.rstrip("/") == "/v1/agent/chat"
+                    path.rstrip("/") in {"/v1/agent/chat", "/v1/investigations"}
                     or fullmatch(r"/v1/chat/sessions/[^/]+/messages/?", path)
                     is not None
                 )
@@ -197,6 +207,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(agent.router)
     application.include_router(chat.router)
     application.include_router(playground.router)
+    application.include_router(investigations.router)
     application.include_router(web.router)
     return application
 

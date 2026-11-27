@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from dataops_ai.investigations.presentation import InvestigationPresentation
 from dataops_ai.llm.models import Message
 
 
@@ -20,6 +21,7 @@ class AgentResponse(BaseModel):
     latency_ms: int = Field(ge=0)
     tools_called: list[str]
     timestamp: datetime
+    investigation: InvestigationPresentation | None = None
 
 
 class Agent(Protocol):

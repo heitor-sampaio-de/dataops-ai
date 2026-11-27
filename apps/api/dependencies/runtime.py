@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from dataops_ai.agents.base import Agent
 from dataops_ai.config.settings import Settings
+from dataops_ai.llm.base import StructuredProvider
 from dataops_ai.tools.registry import ToolRegistry
 
 
@@ -17,6 +18,7 @@ class Runtime:
     agent: Agent
     tools: ToolRegistry
     provider_readiness: Callable[[], Awaitable[str]]
+    investigation_provider: StructuredProvider | None = None
 
 
 def get_runtime(request: Request) -> Runtime:

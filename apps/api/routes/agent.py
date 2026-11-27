@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.dependencies.runtime import Runtime, RuntimeDependency
+from apps.api.routes.investigations import chat_investigation
 from dataops_ai.agents.base import AgentRequest, AgentResponse
 from dataops_ai.db.models import AgentRun
 from dataops_ai.llm.base import LLMError
@@ -19,9 +20,9 @@ router = APIRouter(prefix="/v1/agent")
 async def chat(
     body: AgentRequest, request: Request, runtime: RuntimeDependency
 ) -> AgentResponse:
-    return await run_agent(
-        body, UUID(request.state.request_id), runtime, store_run=True
-    )
+    request_id = UUID(request.state.request_id)
+    investigation = await chat_investigation(runtime, body.message, request_id)
+    return investigation or await run_agent(body, request_id, runtime, store_run=True)
 
 
 async def run_agent(

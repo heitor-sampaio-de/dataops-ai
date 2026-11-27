@@ -50,7 +50,7 @@ function lock() {
   get("workspace").hidden = true;
   get("lock").hidden = true;
   get("login").hidden = false;
-  for (const id of ["messages", "sessions", "status-values", "tool-list", "playground-pipelines", "playground-run"]) {
+  for (const id of ["messages", "sessions", "status-values", "tool-list", "playground-pipelines", "playground-run", "investigation-list", "investigation-report"]) {
     get(id).replaceChildren();
   }
   get("prompt").value = "";
@@ -109,11 +109,14 @@ function renderMessages(session) {
     const date = new Date(message.created_at);
     item.append(element("strong", message.role === "user" ? "You" : "DataOps AI"),
       element("p", message.content, "content"));
+    if (message.investigation) {
+      item.append(investigationEvidence(message.investigation, message.tools_called));
+    }
     const meta = message.role === "assistant"
       ? [message.model ?? "Tool response", message.latency_ms + " ms", date.toLocaleString()]
       : [date.toLocaleString()];
     item.append(element("p", meta.join(" · "), "meta"));
-    for (const name of message.tools_called) {
+    for (const name of message.investigation ? [] : message.tools_called) {
       const risk = state.tools.get(name)?.risk_level;
       item.append(element("p", risk ? name + " · " + risk : name, "risk"));
     }
@@ -221,6 +224,63 @@ async function loadPlayground() {
       .catch(() => { status.textContent = " Status unavailable"; });
   }
 }
+function investigationEvidence(presentation, tools = []) {
+  const drawer = element("details");
+  const portuguese = presentation.language === "pt";
+  drawer.append(element("summary", portuguese ? "Ver evidências" : "View evidence"));
+  const content = element("div");
+  drawer.append(content);
+  drawer.addEventListener("toggle", async () => {
+    if (!drawer.open || content.childNodes.length) return;
+    try {
+      const report = await api("/v1/investigations/" +
+        encodeURIComponent(presentation.investigation_id));
+      const usedTools = tools.length ? tools : [...new Set(report.steps.map(step => step.tool))];
+      content.replaceChildren(
+        element("p", report.dag_id + " · " + (report.run_id ?? "—"), "meta"),
+        ...usedTools.map(name => element("p", name + " · READ_ONLY", "risk")),
+        ...report.evidence.filter(entry => entry.tool === "airflow_get_task_logs").map(entry =>
+          element("pre", entry.summary, "content")),
+      );
+      const technical = element("details");
+      technical.append(element("summary", portuguese ? "Detalhes técnicos" : "Technical details"));
+      for (const entry of report.evidence) {
+        technical.append(element("p", entry.tool + " · " + entry.observed_at, "meta"),
+          element("pre", entry.summary, "content"));
+      }
+      content.append(technical);
+    } catch {
+      content.replaceChildren(element("p", portuguese ? "Evidências indisponíveis." : "Evidence unavailable."));
+    }
+  });
+  return drawer;
+}
+
+async function renderInvestigation(report) {
+  const language = navigator.language.toLowerCase().startsWith("pt") ? "pt" : "en";
+  const presentation = await api("/v1/investigations/" +
+    encodeURIComponent(report.investigation_id) + "/presentation?language=" + language);
+  get("investigation-report").replaceChildren(
+    element("h3", report.dag_id),
+    element("p", presentation.answer, "content"),
+    investigationEvidence(presentation),
+  );
+}
+
+async function loadInvestigations() {
+  const list = get("investigation-list");
+  get("investigation-report").replaceChildren();
+  const reports = await api("/v1/investigations");
+  list.replaceChildren(...reports.map(report => {
+    const row = element("li");
+    const button = element("button", report.dag_id + " · " + report.status);
+    button.type = "button";
+    button.addEventListener("click", () => action(() => renderInvestigation(report)));
+    row.append(button);
+    return row;
+  }));
+  if (reports.length === 0) list.append(element("li", "No investigations yet."));
+}
 for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => {
     for (const nav of document.querySelectorAll("[data-view]")) {
@@ -230,6 +290,7 @@ for (const button of document.querySelectorAll("[data-view]")) {
       else nav.removeAttribute("aria-current");
     }
     if (button.dataset.view === "playground") action(loadPlayground);
+    if (button.dataset.view === "investigations") action(loadInvestigations);
   });
 }
 get("composer").addEventListener("submit", (event) => {

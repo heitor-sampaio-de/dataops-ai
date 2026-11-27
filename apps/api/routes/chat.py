@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from apps.api.dependencies.runtime import RuntimeDependency
 from apps.api.routes.agent import run_agent
+from apps.api.routes.investigations import chat_investigation
 from dataops_ai.agents.base import AgentRequest
 from dataops_ai.chat.models import (
     ChatTurn,
@@ -47,9 +48,12 @@ async def add_message(
     message_token = message_id.set(assistant_id)
     try:
         context = await history.context(session_id)
-        response = await run_agent(
-            body, UUID(request.state.request_id), runtime, history=context
+        request_id = UUID(request.state.request_id)
+        response = await chat_investigation(
+            runtime, body.message, request_id, context=context, session_id=session_id
         )
+        if response is None:
+            response = await run_agent(body, request_id, runtime, history=context)
         turn = await history.append(session_id, assistant_id, body, response)
         logger.info(
             "chat_turn_persisted",

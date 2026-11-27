@@ -64,10 +64,18 @@ def execute_step(cursor, step: str, scenario: str) -> None:
             cursor.execute("SET LOCAL statement_timeout='250ms'")
             cursor.execute("SELECT pg_sleep(1)")
         cursor.execute(
-            "SELECT count(*) FROM raw.customers "
-            "WHERE email NOT LIKE '%@example.invalid'"
+            "SELECT count(*) FILTER (WHERE email IS NULL), "
+            "count(*) FILTER (WHERE email NOT LIKE '%%@example.invalid') FROM ("
+            "SELECT CASE WHEN %s AND customer_id=1 THEN NULL ELSE email END AS email "
+            "FROM raw.customers) AS batch",
+            (scenario == "unexpected_null",),
         )
-        if cursor.fetchone()[0]:
+        missing, invalid = cursor.fetchone()
+        if missing:
+            raise RuntimeError(
+                f"Unexpected NULL in required field email ({missing} rows)"
+            )
+        if invalid:
             raise RuntimeError("Customer email validation failed")
     elif step == "load_customers":
         cursor.execute("TRUNCATE staging.customers_clean")
@@ -129,13 +137,20 @@ def execute_step(cursor, step: str, scenario: str) -> None:
             "SELECT order_date,count(*),sum(total_amount) "
             "FROM staging.orders_clean GROUP BY order_date"
         )
+        if scenario == "data_quality_failure":
+            cursor.execute(
+                "UPDATE staging.daily_sales SET gross_sales=gross_sales-0.01 "
+                "WHERE order_date=(SELECT min(order_date) FROM staging.daily_sales)"
+            )
     elif step == "validate_totals":
         cursor.execute("SELECT sum(quantity*unit_price) FROM source.order_items")
         source_total = cursor.fetchone()[0]
         cursor.execute("SELECT sum(gross_sales) FROM staging.daily_sales")
-        if source_total != cursor.fetchone()[0] or scenario == "data_quality_failure":
+        staged_total = cursor.fetchone()[0]
+        if source_total != staged_total:
             raise RuntimeError(
-                "Reconciliation failed: staged sales and order items totals differ"
+                f"Reconciliation failed: staged gross_sales actual={staged_total}, "
+                f"order-item total expected={source_total}"
             )
     elif step == "publish_sales":
         cursor.execute("TRUNCATE analytics.daily_sales")

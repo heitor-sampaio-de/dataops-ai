@@ -2,8 +2,8 @@
 
 ## Phase authorization
 
-**Current authorized scope is Phase 3 only.** Start Phase 4 only after the
-user explicitly authorizes Phase 4.
+**Current authorized scope is Phase 4 only.** Start Phase 5 only after the
+user explicitly authorizes Phase 5.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -23,7 +23,8 @@ user explicitly authorizes Phase 4.
   findings remain tracked separately. See [Security](security.md).
 - Agent Intelligence Refinement: Complete
 - Phase 3: Complete
-- Phase 4: Not started
+- Phase 4: Complete
+- Phase 5: Not started
 
 ## Planned phases
 
@@ -43,3 +44,8 @@ user explicitly authorizes Phase 4.
 
 The local Playground runs four synthetic commerce pipelines in Airflow. See
 [Playground](playground.md) for setup, failure controls, and acceptance evidence.
+
+## Phase 4 investigations
+
+See [Incident investigations](investigations.md) for the API, evidence limits,
+and the controlled evaluation suite.

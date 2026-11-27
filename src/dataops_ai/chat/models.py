@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
+from dataops_ai.investigations.presentation import InvestigationPresentation
+
 
 class SessionCreate(BaseModel, extra="forbid"):
     title: Annotated[
@@ -31,6 +33,7 @@ class StoredMessage(BaseModel):
     latency_ms: int | None
     request_id: UUID
     tools_called: list[str]
+    investigation: InvestigationPresentation | None = None
     created_at: datetime
 
 

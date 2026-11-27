@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     api_public_health: bool = False
     allowed_origins: str = ""
     api_url: HttpUrl = HttpUrl("http://127.0.0.1:8000")
+    investigation_max_steps: int = Field(default=8, ge=1, le=12)
+    investigation_max_evidence: int = Field(default=12, ge=1, le=24)
+    investigation_max_evidence_bytes: int = Field(default=8192, ge=512, le=16384)
+    investigation_max_log_bytes: int = Field(default=16384, ge=512, le=16384)
     playground_enabled: bool = False
     playground_airflow_url: HttpUrl = HttpUrl("http://127.0.0.1:8081")
     playground_airflow_password: SecretStr = SecretStr("")

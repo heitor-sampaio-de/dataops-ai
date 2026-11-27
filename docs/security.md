@@ -216,3 +216,14 @@ parameterized, read-only, limited and time-bounded. Keep generated
 `.env.playground*` and `.playground-runtime/` files out of Git. Operator
 credentials are local and kept out of the tool catalog. See
 [Playground](playground.md) for the operator boundary.
+
+
+## Investigation boundary
+
+Investigation steps go through the same typed read-only registry and risk gate.
+The model can choose a metadata inspection category for an allowlisted
+Playground relation. The investigator has no write, trigger, shell, or
+arbitrary SQL tools. Authenticated application routes persist bounded reports
+in the application database. The evidence path limits log excerpts and
+redacts known credential patterns before any excerpts reach the model or
+storage. See [Incident investigations](investigations.md).

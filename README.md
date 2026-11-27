@@ -153,3 +153,5 @@ the explicit authorization required to start each phase.
 Run `make playground-up` to provision the synthetic datasets and private Airflow
 service. Restart the native API to load the generated viewer settings. See
 [Playground](docs/playground.md) for DAGs, lifecycle commands, and sample queries.
+
+See [Incident investigations](docs/investigations.md) for Phase 4 report workflows.

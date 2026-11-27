@@ -28,6 +28,7 @@
         <button data-view="chat" aria-current="page" type="button">Chat</button>
         <button data-view="status" type="button">System status</button>
         <button data-view="playground" type="button">Playground</button>
+        <button data-view="investigations" type="button">Investigations</button>
         <button data-view="tools" type="button">Tools</button>
       </nav>
       <section id="chat" class="chat-layout">
@@ -55,6 +56,11 @@
         <div class="section-head"><h2>Playground pipelines</h2></div>
         <ul id="playground-pipelines"></ul>
         <dl id="playground-run" aria-live="polite"></dl>
+      </section>
+      <section id="investigations" class="panel details" hidden>
+        <div class="section-head"><h2>Incident investigations</h2></div>
+        <ul id="investigation-list"></ul>
+        <div id="investigation-report" aria-live="polite"></div>
       </section>
       <section id="tools" class="panel details" hidden>
         <div class="section-head"><h2>Registered tools</h2></div>
