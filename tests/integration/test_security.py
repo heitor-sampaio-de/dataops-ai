@@ -10,6 +10,7 @@ from apps.api.dependencies.runtime import get_runtime
 from apps.api.main import create_app
 from dataops_ai.agents.base import AgentRequest, AgentResponse
 from dataops_ai.config.settings import Settings
+from dataops_ai.llm.models import Message
 
 TOKEN = "synthetic-fixture-for-dataops-integration-only"
 BASE = "https://dataops.example"
@@ -127,7 +128,13 @@ def test_api_errors_and_auth_logs_redact_values(
     app = create_app(secured())
 
     class FailingAgent:
-        async def ask(self, request: AgentRequest, request_id: UUID) -> AgentResponse:
+        async def ask(
+            self,
+            request: AgentRequest,
+            request_id: UUID,
+            *,
+            history: tuple[Message, ...] = (),
+        ) -> AgentResponse:
             raise RuntimeError(f"postgresql://internal:{marker}@localhost/secret")
 
     with TestClient(app, base_url=BASE) as client:

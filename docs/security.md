@@ -206,3 +206,13 @@ document the remaining risk from compromised or unauthorized LAN peers.
 References: [Apple Screen Sharing settings](https://support.apple.com/guide/mac-help/mh11848/mac),
 [macOS firewall settings](https://support.apple.com/guide/mac-help/mh11783/mac),
 and [Tailscale grants syntax](https://tailscale.com/docs/reference/syntax/grants).
+
+## Playground isolation
+
+Airflow publishes only on `127.0.0.1:8081`. PostgreSQL remains available only
+on host loopback and the private Compose network. The API uses a dedicated
+Airflow Viewer and a PostgreSQL metadata reader whose queries are fixed,
+parameterized, read-only, limited and time-bounded. Keep generated
+`.env.playground*` and `.playground-runtime/` files out of Git. Operator
+credentials are local and kept out of the tool catalog. See
+[Playground](playground.md) for the operator boundary.

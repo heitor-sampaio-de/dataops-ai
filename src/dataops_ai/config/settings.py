@@ -10,7 +10,7 @@ from sqlalchemy import URL
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="DATAOPS_",
-        env_file=".env",
+        env_file=(".env", ".env.playground"),
         extra="ignore",
         hide_input_in_errors=True,
     )
@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     api_public_health: bool = False
     allowed_origins: str = ""
     api_url: HttpUrl = HttpUrl("http://127.0.0.1:8000")
+    playground_enabled: bool = False
+    playground_airflow_url: HttpUrl = HttpUrl("http://127.0.0.1:8081")
+    playground_airflow_password: SecretStr = SecretStr("")
+    playground_db_password: SecretStr = SecretStr("")
     store_agent_runs: bool = False
 
     @model_validator(mode="after")

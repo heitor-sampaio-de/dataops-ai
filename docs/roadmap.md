@@ -2,8 +2,8 @@
 
 ## Phase authorization
 
-**Current authorized scope is Phase 2 only.** Phase 1 is completed. Phase 2 is
-in progress. Start Phase 3 only after the user explicitly authorizes Phase 3.
+**Current authorized scope is Phase 3 only.** Start Phase 4 only after the
+user explicitly authorizes Phase 4.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -15,6 +15,15 @@ in progress. Start Phase 3 only after the user explicitly authorizes Phase 3.
   **Next recommended steps**. Leave that work unimplemented.
 - If a request crosses phase boundaries, implement only the portion within the
   authorized phase and report the remaining work.
+
+## Current status
+
+- Phase 1: Complete
+- Phase 2: Functional implementation complete. Existing residual security
+  findings remain tracked separately. See [Security](security.md).
+- Agent Intelligence Refinement: Complete
+- Phase 3: Complete
+- Phase 4: Not started
 
 ## Planned phases
 
@@ -30,11 +39,7 @@ in progress. Start Phase 3 only after the user explicitly authorizes Phase 3.
 | 8 | Human-approved remediation for backfills, retries, and controlled changes |
 | 9 | Production observability, alerting, and dashboards |
 
-## Phase 3 playground
+## Phase 3 Playground
 
-The playground will include fake pipelines named `orders_daily`,
-`customer_sync`, `sales_aggregation`, and `inventory_snapshot`. Controlled
-failure scenarios will cover schema drift, unexpected nulls, missing files,
-duplicate keys, timeouts, bad SQL, and API failures. Later investigation tools
-can use these scenarios to test whether the agent gathers the right evidence
-and identifies the failure's root cause.
+The local Playground runs four synthetic commerce pipelines in Airflow. See
+[Playground](playground.md) for setup, failure controls, and acceptance evidence.

@@ -46,8 +46,10 @@ async def add_message(
     session_token = chat_session_id.set(session_id)
     message_token = message_id.set(assistant_id)
     try:
-        await history.require(session_id)
-        response = await run_agent(body, UUID(request.state.request_id), runtime)
+        context = await history.context(session_id)
+        response = await run_agent(
+            body, UUID(request.state.request_id), runtime, history=context
+        )
         turn = await history.append(session_id, assistant_id, body, response)
         logger.info(
             "chat_turn_persisted",

@@ -77,3 +77,35 @@ def test_timeout() -> None:
                 await OllamaProvider(client, "test", 0.01).chat([])
 
     asyncio.run(run())
+
+
+def test_structured_chat_sends_json_schema() -> None:
+    schema: dict[str, object] = {
+        "type": "object",
+        "properties": {"route": {"type": "string", "enum": ["respond", "system_info"]}},
+    }
+
+    def mock(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload["format"] == schema
+        assert payload["options"]["temperature"] == 0
+        return httpx.Response(
+            200,
+            json={
+                "model": "test",
+                "message": {"content": '{"route":"system_info"}'},
+                "prompt_eval_count": 25,
+                "eval_count": 8,
+            },
+        )
+
+    async def run() -> None:
+        async with httpx.AsyncClient(
+            base_url="http://ollama", transport=httpx.MockTransport(mock)
+        ) as client:
+            answer = await OllamaProvider(client, "test", 1).chat_structured(
+                [Message(role="user", content="Which OS are you on?")], schema
+            )
+            assert json.loads(answer.answer) == {"route": "system_info"}
+
+    asyncio.run(run())

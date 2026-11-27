@@ -1,0 +1,42 @@
+services:
+  airflow:
+    image: apache/airflow:3.2.2-python3.12
+    user: "${PLAYGROUND_UID:-50000}:0"
+    command:
+      - bash
+      - -ec
+      - "umask 077; cp /run/playground/passwords.json /opt/airflow/playground-passwords.json; exec airflow standalone"
+    environment:
+      PLAYGROUND_DATA_DSN: "${PLAYGROUND_DATA_DSN:?Run dataops playground setup}"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: "${AIRFLOW__DATABASE__SQL_ALCHEMY_CONN:?Run dataops playground setup}"
+      AIRFLOW__API_AUTH__JWT_SECRET: "${AIRFLOW__API_AUTH__JWT_SECRET:?Run dataops playground setup}"
+      AIRFLOW__API__SECRET_KEY: "${AIRFLOW__API__SECRET_KEY:?Run dataops playground setup}"
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "2"
+      AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: "1"
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: playground-admin:admin,dataops-viewer:viewer
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/playground-passwords.json
+      AIRFLOW__API__HOST: "0.0.0.0"
+      AIRFLOW__API__WORKERS: "1"
+      AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://127.0.0.1:8080/execution/
+      AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+      AIRFLOW__DAG_PROCESSOR__MIN_FILE_PROCESS_INTERVAL: "30"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - ./playground/dags:/opt/airflow/dags:ro
+      - ./.playground-runtime/passwords.json:/run/playground/passwords.json:ro
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 3g
+    cpus: 2
+    restart: unless-stopped
+volumes:
+  airflow_logs:

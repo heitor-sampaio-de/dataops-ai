@@ -5,9 +5,9 @@ goal is to bring pipeline metadata, logs, SQL, repository context, and runbooks
 into one workflow so operators can identify root causes and approve remediation.
 
 Phase 1 provides a FastAPI service, Typer CLI, one-turn agent, typed tool
-registry, PostgreSQL schema, and observability. The chat endpoint routes
-recognized host-information and current-time questions to typed tools. Other
-questions go to the configured model in a single turn.
+registry, PostgreSQL schema, and observability. The agent uses a structured
+decision to select typed tools for live host and time questions. General
+questions go to the model without calling a tool.
 
 ## Architecture
 
@@ -112,7 +112,8 @@ curl http://127.0.0.1:8000/v1/agent/chat \
 status independently and returns HTTP 503 when either dependency is degraded.
 Every response includes an `X-Request-ID` header. Chat also returns the ID in
 its JSON payload. Tool-backed responses list the executed tools and return
-`model: null`. The model is optional for these requests.
+`model: null` when the agent renders the verified facts directly. Two basic
+English diagnostics remain available when the model is unavailable.
 
 ## Tests
 
@@ -134,8 +135,8 @@ See the [deployment security guide](docs/security.md) for authentication,
 Tailscale access controls, diagnostics, and the threat model.
 
 The default deployment uses loopback. Authentication and transport security are
-prerequisites for exposing the API to other devices. The agent selects built-in
-tools from recognized question patterns and executes them through the registry.
+prerequisites for exposing the API to other devices. The agent validates model
+decisions against the read-only catalog and executes tools through the registry.
 Tools accept typed arguments and the registry rejects
 all write risks. Future write actions will require a human decision bound to the
 proposed tool and exact arguments. System information is limited to hostname,
@@ -146,3 +147,9 @@ Persistence of successful model-backed chats is opt-in via `DATAOPS_STORE_AGENT_
 
 Phase 1 is completed. See the [roadmap](docs/roadmap.md) for Phase 2 status and
 the explicit authorization required to start each phase.
+
+## DataOps Playground
+
+Run `make playground-up` to provision the synthetic datasets and private Airflow
+service. Restart the native API to load the generated viewer settings. See
+[Playground](docs/playground.md) for DAGs, lifecycle commands, and sample queries.

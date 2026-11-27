@@ -50,7 +50,7 @@ function lock() {
   get("workspace").hidden = true;
   get("lock").hidden = true;
   get("login").hidden = false;
-  for (const id of ["messages", "sessions", "status-values", "tool-list"]) {
+  for (const id of ["messages", "sessions", "status-values", "tool-list", "playground-pipelines", "playground-run"]) {
     get(id).replaceChildren();
   }
   get("prompt").value = "";
@@ -180,6 +180,47 @@ get("new").addEventListener("click", () => action(async () => {
   get("prompt").focus();
 }));
 get("refresh").addEventListener("click", () => action(async () => renderStatus(await api("/v1/status"))));
+async function loadPlayground() {
+  const list = get("playground-pipelines");
+  const detail = get("playground-run");
+  list.replaceChildren();
+  detail.replaceChildren();
+  const root = "/v1/playground/dags";
+  const dags = await api(root);
+  for (const dag of dags) {
+    const row = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = dag.dag_id;
+    row.append(button);
+    list.append(row);
+    const load = async () => api(root + "/" + encodeURIComponent(dag.dag_id) + "/latest");
+    const status = element("span", "", "muted");
+    row.append(status);
+    const showStatus = (run) => { status.textContent = " " + (run.state ?? "No runs yet"); };
+    button.addEventListener("click", () => action(async () => {
+      const run = await load();
+      showStatus(run);
+      const failed = run.tasks.filter(task => task.state === "failed");
+      detail.replaceChildren();
+      for (const [label, value] of [
+        ["Pipeline", run.dag_id],
+        ["Latest run", run.run_id ?? "No runs yet"],
+        ["State", run.state ?? "—"],
+        ["Duration", run.duration == null ? "—" : run.duration.toFixed(1) + " s"],
+        ["Failed tasks", failed.map(task => task.task_id).join(", ") || "—"],
+      ]) {
+        const term = document.createElement("dt");
+        const description = document.createElement("dd");
+        term.textContent = label;
+        description.textContent = value;
+        detail.append(term, description);
+      }
+    }));
+    load().then(showStatus)
+      .catch(() => { status.textContent = " Status unavailable"; });
+  }
+}
 for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => {
     for (const nav of document.querySelectorAll("[data-view]")) {
@@ -188,6 +229,7 @@ for (const button of document.querySelectorAll("[data-view]")) {
       if (selected) nav.setAttribute("aria-current", "page");
       else nav.removeAttribute("aria-current");
     }
+    if (button.dataset.view === "playground") action(loadPlayground);
   });
 }
 get("composer").addEventListener("submit", (event) => {

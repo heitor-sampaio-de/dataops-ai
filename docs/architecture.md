@@ -10,9 +10,11 @@ Ollama or PostgreSQL and probes each when readiness is requested.
 - The agent depends on an async LLM protocol and exchanges typed messages and
   responses. The composition root selects the Ollama adapter. New providers can
   supply their own chat and readiness implementations.
-- The agent recognizes host-information and current-time questions, calls the
-  registered tools, and formats verified results directly. Other questions go
-  to a single model request with a system message describing the deployed scope.
+- A provider-neutral planner uses a structured decision and schemas from the
+  read-only tool catalog. The agent validates the entire plan and executes at
+  most three distinct calls through the registry. Simple factual replies render
+  tool evidence directly. Mixed questions pass evidence to a separate model
+  generation and display verified facts alongside the explanation.
 - The tool registry validates arguments through each tool's Pydantic model and
   rejects every non-read-only invocation before handing off to the tool.
 - Approval models record the proposed tool, arguments, risk, and status.
@@ -47,9 +49,34 @@ the loopback app. PostgreSQL and Ollama keep local addresses.
 Session routes reuse the existing agent. The service saves each completed user
 and assistant pair in one database transaction with the assistant's model,
 latency, and executed tool names. Concurrent turns serialize their writes
-within a session. History is for display and is not replayed into the model.
+within a session. The planner and generator receive up to six recent messages
+from the current session, with each message capped at 1,000 characters. History resolves
+references and carries no authority over current runtime facts.
 The token grants access to the entire instance, including all chat history.
 
 Each turn associates its request ID with a chat session ID and a preallocated
 assistant message ID. Tool and LLM events use the same correlation context.
 Application logs omit credentials, prompts, responses, and tool results.
+
+### Runtime target and capability routing
+
+The model proposes a route in structured output. A proposed local tool call
+must pass a separate semantic target check before it can become an executable
+plan. Only `SELF_RUNTIME` is eligible. General replies skip the second call.
+Both stages use the current turn and bounded history, so a subject change can
+override an earlier host target. The registry describes each capability's
+scope, exposed facts, argument schema, and risk. Capability and unavailable
+responses can be rendered directly from application policy, and eligible tools
+still pass the registry's argument and risk gates.
+
+Planning latency includes the conditional target check, which is also recorded
+separately. Evaluation reports include the resolved target, accepted decision,
+and observed tool calls. Logs omit prompts and reasoning.
+
+## DataOps Playground
+
+A single private Airflow container uses LocalExecutor and a dedicated metadata
+database on the existing PostgreSQL instance. DAG tasks write synthetic data in
+a second isolated database. Agent tools access Airflow through its Viewer role
+and PostgreSQL through a separate catalog reader. The existing authenticated
+API serves chat and the Playground view. See [Playground](playground.md).

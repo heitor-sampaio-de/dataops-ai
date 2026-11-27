@@ -8,6 +8,7 @@ from apps.api.dependencies.runtime import Runtime, RuntimeDependency
 from dataops_ai.agents.base import AgentRequest, AgentResponse
 from dataops_ai.db.models import AgentRun
 from dataops_ai.llm.base import LLMError
+from dataops_ai.llm.models import Message
 from dataops_ai.observability.logging import logger
 from dataops_ai.observability.metrics import AGENT_DURATION, AGENT_REQUESTS
 
@@ -24,12 +25,17 @@ async def chat(
 
 
 async def run_agent(
-    body: AgentRequest, request_id: UUID, runtime: Runtime, *, store_run: bool = False
+    body: AgentRequest,
+    request_id: UUID,
+    runtime: Runtime,
+    *,
+    store_run: bool = False,
+    history: tuple[Message, ...] = (),
 ) -> AgentResponse:
     outcome = "error"
     with AGENT_DURATION.time():
         try:
-            response = await runtime.agent.ask(body, request_id)
+            response = await runtime.agent.ask(body, request_id, history=history)
             if (
                 store_run
                 and runtime.settings.store_agent_runs

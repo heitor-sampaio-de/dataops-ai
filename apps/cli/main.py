@@ -1,8 +1,17 @@
+import asyncio
+import json
+from pathlib import Path
+from typing import Literal
+
 import httpx
 import typer
 
+from apps.cli.eval_agent import evaluate
+from apps.cli.holdout import evaluate_holdout
 from apps.cli.security import local_address
+from dataops_ai.agents.uncertainty_planner import UncertaintyAwarePlanner
 from dataops_ai.config.settings import Settings
+from dataops_ai.llm.base import LLMError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -77,3 +86,70 @@ def security_check() -> None:
         typer.echo(f"{'PASS' if passed else 'FAIL'}: {label}")
     if not all(results.values()):
         raise typer.Exit(1)
+
+
+@app.command()
+def eval_agent(
+    model: str | None = None,
+    dataset: Path | None = None,
+    suite: str = "tuned",
+    uncertainty_aware: bool = False,
+) -> None:
+    """Evaluate tool routing against an installed local model."""
+    if suite not in ("tuned", "holdout"):
+        raise typer.BadParameter("Use tuned or holdout.", param_hint="--suite")
+    selected: Literal["tuned", "holdout"] = "holdout" if suite == "holdout" else "tuned"
+    try:
+        settings = Settings()
+        report = asyncio.run(
+            run_suite(
+                selected,
+                model or settings.ollama_model,
+                dataset,
+                settings,
+                uncertainty_aware=uncertainty_aware,
+            )
+        )
+    except (OSError, ValueError, LLMError):
+        typer.echo(
+            "Evaluation could not start. Check the dataset and local model.", err=True
+        )
+        raise typer.Exit(1) from None
+    typer.echo(json.dumps(report, indent=2, ensure_ascii=False))
+    if report["errors"]:
+        raise typer.Exit(1)
+
+
+async def run_suite(
+    suite: Literal["tuned", "holdout"],
+    model: str,
+    dataset: Path | None,
+    settings: Settings,
+    *,
+    uncertainty_aware: bool = False,
+) -> dict[str, object]:
+    if suite == "holdout":
+        runner = evaluate_holdout
+        default_dataset = Path("tests/evals/agent_tool_routing_holdout.json")
+    else:
+        runner = evaluate
+        default_dataset = Path("tests/evals/agent_tool_routing.json")
+    if uncertainty_aware:
+        report = await runner(
+            model,
+            dataset or default_dataset,
+            settings,
+            planner_factory=UncertaintyAwarePlanner,
+        )
+        return {**report, "suite": suite, "planner": "uncertainty-aware"}
+    report = await runner(model, dataset or default_dataset, settings)
+    return {**report, "suite": suite}
+
+
+def register_playground() -> None:
+    from apps.cli.playground import app as playground_app
+
+    app.add_typer(playground_app, name="playground")
+
+
+register_playground()

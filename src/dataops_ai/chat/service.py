@@ -12,6 +12,7 @@ from dataops_ai.chat.models import (
     StoredMessage,
 )
 from dataops_ai.db.models import ChatMessage, ChatSession
+from dataops_ai.llm.models import Message
 
 
 class SessionMissing(LookupError):
@@ -39,10 +40,23 @@ class ChatHistory:
                 for row in await db.scalars(query.limit(100))
             ]
 
-    async def require(self, session_id: UUID) -> None:
+    async def context(self, session_id: UUID) -> tuple[Message, ...]:
         async with AsyncSession(self.engine) as db:
             if await db.get(ChatSession, session_id) is None:
                 raise SessionMissing
+            query = (
+                select(ChatMessage)
+                .where(ChatMessage.session_id == session_id)
+                .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+                .limit(6)
+            )
+            return tuple(
+                Message(
+                    role="user" if row.role == "user" else "assistant",
+                    content=row.content[:1000],
+                )
+                for row in reversed((await db.scalars(query)).all())
+            )
 
     async def detail(self, session_id: UUID) -> SessionDetail:
         async with AsyncSession(self.engine) as db:

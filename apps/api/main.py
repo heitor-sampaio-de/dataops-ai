@@ -14,7 +14,8 @@ from starlette.middleware.cors import CORSMiddleware
 from apps.api.dependencies.auth import Security
 from apps.api.dependencies.limits import BodyLimit
 from apps.api.dependencies.runtime import Runtime
-from apps.api.routes import agent, auth, chat, health, system, web
+from apps.api.routes import agent, auth, chat, health, playground, system, web
+from dataops_ai.agents.baseline_planner import BaselinePlanner
 from dataops_ai.agents.dataops_agent import DataOpsAgent
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.session import create_engine
@@ -23,6 +24,7 @@ from dataops_ai.llm.models import LLMResponse, Message
 from dataops_ai.llm.ollama import OllamaProvider
 from dataops_ai.observability.logging import configure_logging, logger
 from dataops_ai.observability.tracing import request_id
+from dataops_ai.playground.tools import register_playground
 from dataops_ai.tools.builtin.current_time import CurrentTimeTool
 from dataops_ai.tools.builtin.system_info import SystemInfoTool
 from dataops_ai.tools.registry import ToolRegistry
@@ -51,6 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tools = ToolRegistry()
         tools.register(SystemInfoTool())
         tools.register(CurrentTimeTool())
+        if config.playground_enabled:
+            register_playground(tools, config)
         try:
             async with httpx.AsyncClient(
                 base_url=str(config.ollama_url),
@@ -67,7 +71,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 application.state.runtime = Runtime(
                     config,
                     database,
-                    DataOpsAgent(provider, tools),
+                    DataOpsAgent(
+                        provider,
+                        tools,
+                        BaselinePlanner(provider)
+                        if isinstance(provider, OllamaProvider)
+                        else None,
+                        playground_enabled=config.playground_enabled,
+                    ),
                     tools,
                     provider.readiness,
                 )
@@ -185,6 +196,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(system.router)
     application.include_router(agent.router)
     application.include_router(chat.router)
+    application.include_router(playground.router)
     application.include_router(web.router)
     return application
 

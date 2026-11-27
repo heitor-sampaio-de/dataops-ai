@@ -35,3 +35,16 @@ db-migrate:
 
 health:
 	$(UV) run --locked dataops health
+
+PLAYGROUND_COMPOSE = docker compose --env-file .env --env-file .env.playground-operator -f docker-compose.yml -f docker-compose.playground.yml
+.PHONY: playground-up playground-down playground-reset
+
+playground-up: infra-up
+	$(UV) run --locked dataops playground setup
+	$(PLAYGROUND_COMPOSE) up -d --no-deps airflow
+
+playground-down:
+	$(PLAYGROUND_COMPOSE) stop airflow
+
+playground-reset:
+	$(UV) run --locked dataops playground reset

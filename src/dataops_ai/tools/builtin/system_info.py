@@ -16,8 +16,18 @@ class SystemInfo(BaseModel):
 class SystemInfoTool(Tool[NoArguments]):
     spec = ToolSpec(
         name="system_info",
-        description="Report basic host information",
+        description=(
+            "Read the DataOps host's identity and runtime "
+            "(hostname, operating system, CPU architecture, Python version)"
+        ),
         risk_level=RiskLevel.READ_ONLY,
+        scope="LOCAL_RUNTIME",
+        data_available=(
+            "hostname",
+            "operating_system",
+            "architecture",
+            "python_version",
+        ),
     )
     arguments_model = NoArguments
 

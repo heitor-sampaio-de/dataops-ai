@@ -31,3 +31,10 @@ Docker.raw*
 pgdata/
 postgres_data/
 backups/
+
+# Generated agent evaluation output
+/tests/evals/reports/
+dataops-agent-holdout-*.json
+
+# Generated local playground credentials and runtime state
+.playground-runtime/

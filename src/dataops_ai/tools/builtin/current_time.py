@@ -13,8 +13,10 @@ class CurrentTime(BaseModel):
 class CurrentTimeTool(Tool[NoArguments]):
     spec = ToolSpec(
         name="current_time",
-        description="Return the current UTC time",
+        description="Read the actual current date and time in UTC",
         risk_level=RiskLevel.READ_ONLY,
+        scope="LOCAL_RUNTIME_CLOCK",
+        data_available=("utc_date", "utc_time"),
     )
     arguments_model = NoArguments
 

@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from dataops_ai.llm.models import Message
+
 
 class AgentRequest(BaseModel, extra="forbid"):
     message: Annotated[
@@ -21,4 +23,10 @@ class AgentResponse(BaseModel):
 
 
 class Agent(Protocol):
-    async def ask(self, request: AgentRequest, request_id: UUID) -> AgentResponse: ...
+    async def ask(
+        self,
+        request: AgentRequest,
+        request_id: UUID,
+        *,
+        history: tuple[Message, ...] = (),
+    ) -> AgentResponse: ...

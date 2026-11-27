@@ -1,7 +1,7 @@
 # Project scope
 
-**Current authorized scope is Phase 2 only.** Phase 1 is completed. Phase 2 is
-in progress. Start Phase 3 only after the user explicitly authorizes Phase 3.
+**Current authorized scope is Phase 3 only.** Start Phase 4 only after the
+user explicitly authorizes Phase 4.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.

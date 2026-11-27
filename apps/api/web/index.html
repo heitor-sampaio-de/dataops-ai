@@ -27,6 +27,7 @@
       <nav aria-label="Workspace" class="nav">
         <button data-view="chat" aria-current="page" type="button">Chat</button>
         <button data-view="status" type="button">System status</button>
+        <button data-view="playground" type="button">Playground</button>
         <button data-view="tools" type="button">Tools</button>
       </nav>
       <section id="chat" class="chat-layout">
@@ -49,6 +50,11 @@
       <section id="status" class="panel details" hidden>
         <div class="section-head"><h2>System status</h2><button id="refresh" type="button">Refresh</button></div>
         <dl id="status-values"></dl>
+      </section>
+      <section id="playground" class="panel details" hidden>
+        <div class="section-head"><h2>Playground pipelines</h2></div>
+        <ul id="playground-pipelines"></ul>
+        <dl id="playground-run" aria-live="polite"></dl>
       </section>
       <section id="tools" class="panel details" hidden>
         <div class="section-head"><h2>Registered tools</h2></div>
