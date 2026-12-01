@@ -9,3 +9,4 @@ def isolate_deployment_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATAOPS_ALLOWED_ORIGINS", "")
     monkeypatch.setenv("DATAOPS_OLLAMA_MODEL", "")
     monkeypatch.setenv("DATAOPS_PLAYGROUND_ENABLED", "false")
+    monkeypatch.setenv("DATAOPS_MEMORY_ENABLED", "false")

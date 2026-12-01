@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dataops_ai.memory.models import HistoricalIncident
 from dataops_ai.playground.tools import DagName, Identifier
 
 Status = Literal["PENDING", "RUNNING", "COMPLETED", "PARTIAL", "FAILED"]
@@ -54,6 +55,7 @@ class InvestigationResult(BaseModel):
     failed_tasks: list[str] = Field(default_factory=list)
     steps: list[Step] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
+    historical_incidents: list[HistoricalIncident] = Field(default_factory=list)
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     summary: str
     root_cause: str | None = None

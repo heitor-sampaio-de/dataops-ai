@@ -42,6 +42,7 @@ class InvestigationPresentation(BaseModel):
     confidence: Confidence
     recommendation: str
     limitations: list[str]
+    historical_matches: int = 0
     answer: str
 
 
@@ -243,6 +244,24 @@ def present(
         parts.append(
             tr("Evidências", "Evidence") + "\n" + "\n".join(f"• {s}" for s in facts)
         )
+    if report.historical_incidents:
+        related = len(report.historical_incidents)
+        parts.append(
+            tr(
+                f"Histórico: {related} incidente(s) relacionado(s).",
+                f"History: {related} related incident(s). See the historical details.",
+            )
+        )
+        if cause and any(
+            entry.confirmed_cause and entry.confirmed_cause != cause
+            for entry in report.historical_incidents
+        ):
+            parts.append(
+                tr(
+                    "A causa confirmada no histórico difere da conclusão atual.",
+                    "A confirmed historical cause differs from the current conclusion.",
+                )
+            )
     parts.extend(limitations)
     if run_state == "failed":
         labels = CONFIDENCE[report.confidence]
@@ -294,5 +313,6 @@ def present(
         confidence=report.confidence,
         recommendation=recommendation,
         limitations=limitations,
+        historical_matches=len(report.historical_incidents),
         answer=answer,
     )

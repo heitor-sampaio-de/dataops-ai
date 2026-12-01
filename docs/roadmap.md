@@ -2,8 +2,8 @@
 
 ## Phase authorization
 
-**Current authorized scope is Phase 4 only.** Start Phase 5 only after the
-user explicitly authorizes Phase 5.
+**Current authorized scope is Phase 5 only.** Start Phase 6 only after the
+user explicitly authorizes Phase 6.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -24,7 +24,8 @@ user explicitly authorizes Phase 5.
 - Agent Intelligence Refinement: Complete
 - Phase 3: Complete
 - Phase 4: Complete
-- Phase 5: Not started
+- Phase 5: Complete
+- Phase 6: Not started
 
 ## Planned phases
 
@@ -34,7 +35,7 @@ user explicitly authorizes Phase 5.
 | 2 | Trusted remote access with Tailscale and a simple mobile-friendly web UI |
 | 3 | DataOps Playground with PostgreSQL, Airflow, sample pipelines, and controlled failures |
 | 4 | Investigation agent with log, Git, read-only SQL, metadata, and pipeline relationship tools |
-| 5 | AWS integrations for CloudWatch, Glue, Athena, and S3 |
+| 5 | Incident Memory and Knowledge Layer |
 | 6 | Incident intelligence with incident history, similarity, and root-cause analysis |
 | 7 | Knowledge and retrieval layer for runbooks, schemas, repositories, and documentation |
 | 8 | Human-approved remediation for backfills, retries, and controlled changes |
@@ -49,3 +50,8 @@ The local Playground runs four synthetic commerce pipelines in Airflow. See
 
 See [Incident investigations](investigations.md) for the API, evidence limits,
 and the controlled evaluation suite.
+
+## Phase 5 incident memory
+
+See [Incident Memory](incident-memory.md) for the schema, security boundary,
+evaluation, and rollback procedure.

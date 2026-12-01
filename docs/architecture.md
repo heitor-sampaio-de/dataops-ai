@@ -80,3 +80,12 @@ database on the existing PostgreSQL instance. DAG tasks write synthetic data in
 a second isolated database. Agent tools access Airflow through its Viewer role
 and PostgreSQL through a separate catalog reader. The existing authenticated
 API serves chat and the Playground view. See [Playground](playground.md).
+
+## Incident Memory
+
+The investigation engine retrieves bounded historical context once it has
+direct failure evidence for the current run. Its final classification remains
+grounded in current evidence. Two application PostgreSQL tables persist
+versioned signatures and distinct executions through a restricted database role.
+The existing web application exposes an incident timeline and on-demand
+evidence. See [Incident Memory](incident-memory.md).

@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     investigation_max_evidence: int = Field(default=12, ge=1, le=24)
     investigation_max_evidence_bytes: int = Field(default=8192, ge=512, le=16384)
     investigation_max_log_bytes: int = Field(default=16384, ge=512, le=16384)
+    memory_enabled: bool = True
+    memory_environment: str = Field(default="playground", pattern=r"^[a-z0-9_-]{1,48}$")
+    memory_limit: int = Field(default=5, ge=1, le=10)
+    memory_retention_days: int = Field(default=180, ge=7, le=3650)
     playground_enabled: bool = False
     playground_airflow_url: HttpUrl = HttpUrl("http://127.0.0.1:8081")
     playground_airflow_password: SecretStr = SecretStr("")

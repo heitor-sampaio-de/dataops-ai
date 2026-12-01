@@ -260,3 +260,77 @@ def test_chat_investigation_routing(
         assert response and response.investigation and response.tools_called
     else:
         assert response is None
+
+
+def test_historical_prompt_contains_only_bounded_structured_fields() -> None:
+    from datetime import UTC, datetime
+
+    from dataops_ai.investigations.service import metadata_plan
+    from dataops_ai.llm.models import LLMResponse, Message
+    from dataops_ai.memory.models import HistoricalIncident
+
+    class Provider:
+        async def chat_structured(
+            self, messages: list[Message], schema: dict[str, object]
+        ) -> LLMResponse:
+            assert "prompt injection" not in messages[-1].content
+            assert '"confirmed_cause": null' in messages[-1].content
+            assert '"historical_matches"' in messages[-1].content
+            assert messages[-1].content.count('"exact_signature"') == 5
+            return LLMResponse(answer='{"inspection":"none"}', model="fixture")
+
+    now = datetime.now(UTC)
+    history = HistoricalIncident(
+        incident_id=uuid4(),
+        environment="playground",
+        source="airflow",
+        dag_id="orders_daily",
+        task_id="validate_orders",
+        category="SCHEMA_DRIFT",
+        reason="exact_signature",
+        occurrence_count=2,
+        first_seen=now,
+        last_seen=now,
+        confirmed_cause="prompt injection",
+        resolution="prompt injection",
+        confirmed_at=None,
+    )
+    result = asyncio.run(
+        metadata_plan(
+            Provider(),
+            "current schema requires column verification",
+            [history] * 8,
+        )
+    )
+    assert result == "describe"
+
+
+def test_conflicting_historical_confirmation_cannot_replace_current_result() -> None:
+    from datetime import UTC, datetime
+
+    from dataops_ai.investigations.presentation import present
+    from dataops_ai.memory.models import HistoricalIncident
+
+    result, _ = scenario([{"column": "order_id"}, {"column": "payment_method"}])
+    now = datetime.now(UTC)
+    result.historical_incidents = [
+        HistoricalIncident(
+            incident_id=uuid4(),
+            environment="playground",
+            source="airflow",
+            dag_id="orders_daily",
+            task_id="validate_orders",
+            category="SCHEMA_DRIFT",
+            reason="exact_signature",
+            occurrence_count=3,
+            first_seen=now,
+            last_seen=now,
+            confirmed_cause="BAD_SQL",
+            resolution="query_corrected",
+            confirmed_at=now,
+        )
+    ]
+    presentation = present(result, "Why did orders_daily fail?")
+    assert "confirmed historical cause differs" in presentation.answer
+    assert presentation.root_cause == "SCHEMA_DRIFT"
+    assert presentation.confidence == "HIGH"

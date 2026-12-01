@@ -1,11 +1,14 @@
 import re
 from datetime import UTC, datetime
+from time import perf_counter
 from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
+from sqlalchemy.exc import SQLAlchemyError
 
 from apps.api.dependencies.runtime import Runtime, RuntimeDependency
+from apps.api.routes.memory import answer_history
 from dataops_ai.agents.base import AgentResponse
 from dataops_ai.investigations.models import (
     Evidence,
@@ -20,6 +23,9 @@ from dataops_ai.investigations.presentation import (
 from dataops_ai.investigations.service import investigate
 from dataops_ai.investigations.store import InvestigationStore
 from dataops_ai.llm.models import Message
+from dataops_ai.memory.models import HistoricalIncident
+from dataops_ai.memory.store import EVENTS, RCA_LATENCY, MemoryStore
+from dataops_ai.observability.logging import logger
 from dataops_ai.playground.routing import DAG, RUN
 from dataops_ai.playground.tools import DagName
 
@@ -63,6 +69,28 @@ async def execute(
     store = InvestigationStore(runtime.database)
     if body.incident_id and not await store.incident_exists(body.incident_id):
         raise HTTPException(404, "Incident not found.")
+
+    async def retrieve(report: InvestigationResult) -> list[HistoricalIncident]:
+        try:
+            matches = await MemoryStore(runtime.database, runtime.settings).related(
+                report
+            )
+        except SQLAlchemyError:
+            EVENTS.labels("retrieval_error").inc()
+            return []
+        logger.info(
+            "incident_memory_retrieved",
+            extra={
+                "fields": {
+                    "request_id": str(report.request_id),
+                    "investigation_id": str(report.investigation_id),
+                    "related_count": len(matches),
+                }
+            },
+        )
+        return matches
+
+    start = perf_counter()
     result = await investigate(
         runtime.tools,
         runtime.settings,
@@ -72,8 +100,12 @@ async def execute(
         run_id=body.run_id or (run_match[1] if run_match else None),
         successful=bool(SUCCESSFUL.search(body.query)),
         incident_id=body.incident_id,
+        historian=retrieve if runtime.settings.memory_enabled else None,
     )
-    await store.save(result, session_id)
+    await store.save(result, session_id, runtime.settings)
+    RCA_LATENCY.labels(
+        "enabled" if runtime.settings.memory_enabled else "disabled"
+    ).observe(perf_counter() - start)
     return result
 
 
@@ -85,6 +117,16 @@ async def chat_investigation(
     context: tuple[Message, ...] = (),
     session_id: UUID | None = None,
 ) -> AgentResponse | None:
+    historical = await answer_history(runtime, query, session_id)
+    if historical is not None:
+        return AgentResponse(
+            request_id=request_id,
+            answer=historical,
+            model=None,
+            tools_called=[],
+            latency_ms=0,
+            timestamp=datetime.now(UTC),
+        )
     if not runtime.settings.playground_enabled:
         return None
     dag = DAG.search(query.casefold())

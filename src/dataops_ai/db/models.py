@@ -1,7 +1,16 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -97,3 +106,42 @@ class InvestigationRecord(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     report: Mapped[dict[str, object]] = mapped_column(JSON)
+
+
+class MemoryIncident(Base):
+    __tablename__ = "memory_incidents"
+    __table_args__ = (
+        Index("ix_memory_signature", "environment", "source", "version", "signature"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    environment: Mapped[str] = mapped_column(String(48))
+    source: Mapped[str] = mapped_column(String(16))
+    dag_id: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[str] = mapped_column(String(250))
+    category: Mapped[str] = mapped_column(String(48))
+    signature: Mapped[str] = mapped_column(String(240))
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True)
+    version: Mapped[int]
+    confirmed_cause: Mapped[str | None] = mapped_column(String(48))
+    resolution: Mapped[str | None] = mapped_column(String(48))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class MemoryOccurrence(Base):
+    __tablename__ = "memory_occurrences"
+
+    execution_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    incident_id: Mapped[UUID] = mapped_column(
+        ForeignKey("memory_incidents.id", ondelete="CASCADE"), index=True
+    )
+    investigation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("investigations.id", ondelete="SET NULL")
+    )
+    run_id: Mapped[str] = mapped_column(String(250))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    confidence: Mapped[str] = mapped_column(String(12))
+    status: Mapped[str] = mapped_column(String(12))
+    model: Mapped[str | None] = mapped_column(String(255))
+    investigation_version: Mapped[int]

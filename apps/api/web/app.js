@@ -50,7 +50,7 @@ function lock() {
   get("workspace").hidden = true;
   get("lock").hidden = true;
   get("login").hidden = false;
-  for (const id of ["messages", "sessions", "status-values", "tool-list", "playground-pipelines", "playground-run", "investigation-list", "investigation-report"]) {
+  for (const id of ["messages", "sessions", "status-values", "tool-list", "playground-pipelines", "playground-run", "investigation-list", "investigation-report", "memory-incidents", "memory-timeline"]) {
     get(id).replaceChildren();
   }
   get("prompt").value = "";
@@ -110,7 +110,8 @@ function renderMessages(session) {
     item.append(element("strong", message.role === "user" ? "You" : "DataOps AI"),
       element("p", message.content, "content"));
     if (message.investigation) {
-      item.append(investigationEvidence(message.investigation, message.tools_called));
+      item.append(investigationEvidence(message.investigation, message.tools_called),
+        historicalEvidence(message.investigation));
     }
     const meta = message.role === "assistant"
       ? [message.model ?? "Tool response", message.latency_ms + " ms", date.toLocaleString()]
@@ -256,6 +257,74 @@ function investigationEvidence(presentation, tools = []) {
   return drawer;
 }
 
+function incidentSummary(item) {
+  return item.dag_id + " / " + item.task_id + " · " + item.category
+    + " · " + item.occurrence_count + " occurrence(s)";
+}
+
+function historicalEvidence(presentation) {
+  const drawer = element("details");
+  drawer.append(element("summary", presentation.language === "pt"
+    ? "Incidentes históricos relacionados" : "Related historical incidents"));
+  const body = element("ul");
+  drawer.append(body);
+  drawer.addEventListener("toggle", async () => {
+    if (!drawer.open || body.childNodes.length) return;
+    try {
+      const id = encodeURIComponent(presentation.investigation_id);
+      const entries = await api("/v1/memory/investigations/" + id);
+      for (const entry of entries) {
+        body.append(element("li", incidentSummary(entry) + " · " +
+          (entry.reason === "exact_signature" ? "Exact signature" : "Shared failure details") +
+          " · " + new Date(entry.last_seen).toLocaleString()));
+      }
+      if (!entries.length) body.append(element("li", "No related historical incident found."));
+    } catch {
+      body.append(element("li", "Incident memory unavailable."));
+    }
+  });
+  return drawer;
+}
+
+async function loadIncidentMemory() {
+  const list = get("memory-incidents");
+  const detail = get("memory-timeline");
+  list.replaceChildren();
+  detail.replaceChildren();
+  const root = "/v1/memory/incidents";
+  const entries = await api(root);
+  for (const entry of entries) {
+    const row = element("li");
+    const button = element("button", incidentSummary(entry));
+    button.type = "button";
+    row.append(button);
+    list.append(row);
+    button.addEventListener("click", () => action(async () => {
+      const timeline = await api(root + "/" + encodeURIComponent(entry.incident_id) + "/timeline");
+      detail.replaceChildren(
+        element("h3", entry.dag_id + " / " + entry.task_id),
+        element("p", "First occurrence " + new Date(entry.first_seen).toLocaleString()),
+        element("p", "Last occurrence " + new Date(entry.last_seen).toLocaleString()),
+        element("p", entry.confirmed_cause ? "Confirmed cause " + entry.confirmed_cause
+          : "Unconfirmed cause " + entry.category),
+        element("p", entry.resolution ? "Confirmed resolution " + entry.resolution
+          : "Resolution unconfirmed"),
+        element("h4", "Investigation timeline"),
+        ...timeline.map(row => {
+          const item = element("div");
+          item.append(element("p", row.run_id + " · " + new Date(row.observed_at).toLocaleString()
+            + " · " + row.status));
+          if (row.investigation_id) {
+            item.append(investigationEvidence({investigation_id: row.investigation_id}));
+          }
+          return item;
+        }),
+      );
+    }));
+  }
+  if (!entries.length) list.append(element("li", "No incidents recorded yet."));
+}
+
 async function renderInvestigation(report) {
   const language = navigator.language.toLowerCase().startsWith("pt") ? "pt" : "en";
   const presentation = await api("/v1/investigations/" +
@@ -264,6 +333,7 @@ async function renderInvestigation(report) {
     element("h3", report.dag_id),
     element("p", presentation.answer, "content"),
     investigationEvidence(presentation),
+    historicalEvidence(presentation),
   );
 }
 
@@ -291,6 +361,7 @@ for (const button of document.querySelectorAll("[data-view]")) {
     }
     if (button.dataset.view === "playground") action(loadPlayground);
     if (button.dataset.view === "investigations") action(loadInvestigations);
+    if (button.dataset.view === "memory") action(loadIncidentMemory);
   });
 }
 get("composer").addEventListener("submit", (event) => {

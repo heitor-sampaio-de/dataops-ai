@@ -20,6 +20,7 @@ from apps.api.routes import (
     chat,
     health,
     investigations,
+    memory,
     playground,
     system,
     web,
@@ -208,6 +209,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(chat.router)
     application.include_router(playground.router)
     application.include_router(investigations.router)
+    application.include_router(memory.router)
     application.include_router(web.router)
     return application
 
