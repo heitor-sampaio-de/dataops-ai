@@ -2,8 +2,8 @@
 
 ## Phase authorization
 
-**Current authorized scope is Phase 5 only.** Start Phase 6 only after the
-user explicitly authorizes Phase 6.
+**Current authorized scope is Phase 6.1–6.5 only.** Phase 6.6 and later
+require explicit user authorization.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -25,7 +25,11 @@ user explicitly authorizes Phase 6.
 - Phase 3: Complete
 - Phase 4: Complete
 - Phase 5: Complete
-- Phase 6: Not started
+- Phase 6.1–6.5 synthetic implementation — **COMPLETE**
+- Operational readiness — **NOT_READY**
+- Independent encrypted disaster recovery — **PENDING**
+- Real personal data ingestion — **NOT_AUTHORIZED**
+- Phase 6.6 — **NOT_STARTED**
 
 ## Planned phases
 
@@ -36,7 +40,7 @@ user explicitly authorizes Phase 6.
 | 3 | DataOps Playground with PostgreSQL, Airflow, sample pipelines, and controlled failures |
 | 4 | Investigation agent with log, Git, read-only SQL, metadata, and pipeline relationship tools |
 | 5 | Incident Memory and Knowledge Layer |
-| 6 | Incident intelligence with incident history, similarity, and root-cause analysis |
+| 6 | Personal Data Lake foundation with provider-neutral S3 storage |
 | 7 | Knowledge and retrieval layer for runbooks, schemas, repositories, and documentation |
 | 8 | Human-approved remediation for backfills, retries, and controlled changes |
 | 9 | Production observability, alerting, and dashboards |
@@ -55,3 +59,10 @@ and the controlled evaluation suite.
 
 See [Incident Memory](incident-memory.md) for the schema, security boundary,
 evaluation, and rollback procedure.
+
+## Phase 6 storage qualification
+
+See the [object storage ADR](adr/0001-phase-6-object-storage.md) for the
+selected RustFS backend and its qualification. See the
+[synthetic execution procedure](adr/phase-6-synthetic-pipeline.md) for
+migration, acceptance results and opt-in test coverage.

@@ -9,13 +9,19 @@ from dataops_ai.playground.tools import DagName, Identifier
 
 Status = Literal["PENDING", "RUNNING", "COMPLETED", "PARTIAL", "FAILED"]
 Confidence = Literal["HIGH", "MEDIUM", "LOW"]
+LakeDag = Literal[
+    "personal_health_ingestion",
+    "personal_health_silver",
+    "personal_health_gold",
+    "personal_health_data_quality",
+]
 
 
 class InvestigationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     query: str = Field(min_length=1, max_length=8000)
-    dag_id: DagName | None = None
+    dag_id: DagName | LakeDag | None = None
     run_id: Identifier | None = None
     incident_id: UUID | None = None
 
@@ -46,7 +52,7 @@ class InvestigationResult(BaseModel):
     investigation_id: UUID
     request_id: UUID
     incident_id: UUID | None = None
-    dag_id: DagName
+    dag_id: DagName | LakeDag
     started_at: datetime
     completed_at: datetime
     status: Status

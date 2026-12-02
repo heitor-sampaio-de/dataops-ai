@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-data = ["duckdb>=1.2,<2", "polars>=1,<2", "pyarrow>=19"]
+data = ["boto3>=1.35,<2", "duckdb>=1.2,<2", "polars>=1,<2", "pyarrow>=19"]
 
 [project.scripts]
 dataops = "apps.cli.main:app"

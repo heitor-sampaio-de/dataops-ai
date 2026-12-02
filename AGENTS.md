@@ -1,7 +1,7 @@
 # Project scope
 
-**Current authorized scope is Phase 5 only.** Start Phase 6 only after the
-user explicitly authorizes Phase 6.
+**Current authorized scope is Phase 6.1–6.5 only.** Phase 6.6 and later
+require explicit user authorization.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.

@@ -1,6 +1,8 @@
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Annotated, Self
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,6 +46,9 @@ class Settings(BaseSettings):
     playground_airflow_password: SecretStr = SecretStr("")
     playground_db_password: SecretStr = SecretStr("")
     store_agent_runs: bool = False
+    lake_enabled: bool = False
+    lake_volume_uuid: UUID | None = None
+    lake_mount: Path = Path("/Volumes/DataOpsLake")
 
     @model_validator(mode="after")
     def validate_api_security(self) -> Self:

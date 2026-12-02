@@ -42,6 +42,35 @@ def fingerprints(report: InvestigationResult, environment: str) -> list[Fingerpr
         or not IDENTIFIER.fullmatch(report.run_id)
     ):
         return []
+    if report.dag_id.startswith("personal_health_"):
+        for item in report.evidence:
+            if item.tool != "lake_dataset_metadata" or item.reliability != "DIRECT":
+                continue
+            from dataops_ai.lake.rca import STORAGE_CODES
+            from dataops_ai.lake.tools import LakeEvidence
+
+            try:
+                evidence = LakeEvidence.model_validate_json(item.summary)
+            except ValueError:
+                continue
+            if (
+                evidence.run_id == report.run_id
+                and evidence.status == "blocked"
+                and evidence.failure_code in STORAGE_CODES
+            ):
+                category = "STORAGE_UNAVAILABLE"
+                scope = (environment, SOURCE, report.dag_id, "publication")
+                signature = f"{category}:{evidence.failure_code}"
+                return [
+                    Fingerprint(
+                        "publication",
+                        category,
+                        signature,
+                        digest(str(VERSION), *scope, signature),
+                        digest(*scope, report.run_id),
+                    )
+                ]
+        return []
     fingerprints_by_task: dict[str, Fingerprint] = {}
     for item in report.evidence:
         task = item.entity

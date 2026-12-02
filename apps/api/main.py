@@ -29,6 +29,7 @@ from dataops_ai.agents.baseline_planner import BaselinePlanner
 from dataops_ai.agents.dataops_agent import DataOpsAgent
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.session import create_engine
+from dataops_ai.lake.tools import LakeMetadataTool
 from dataops_ai.llm.base import LLMConfigurationError
 from dataops_ai.llm.models import LLMResponse, Message
 from dataops_ai.llm.ollama import OllamaProvider
@@ -65,6 +66,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tools.register(CurrentTimeTool())
         if config.playground_enabled:
             register_playground(tools, config)
+        if config.lake_enabled:
+            tools.register(LakeMetadataTool(config, database))
         try:
             async with httpx.AsyncClient(
                 base_url=str(config.ollama_url),

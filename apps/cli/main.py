@@ -153,3 +153,12 @@ def register_playground() -> None:
 
 
 register_playground()
+
+
+def register_lake() -> None:
+    from apps.cli.lake import app as lake_app
+
+    app.add_typer(lake_app, name="lake")
+
+
+register_lake()

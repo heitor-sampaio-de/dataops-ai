@@ -14,6 +14,7 @@ from dataops_ai.investigations.models import (
     Evidence,
     InvestigationRequest,
     InvestigationResult,
+    LakeDag,
 )
 from dataops_ai.investigations.presentation import (
     PORTUGUESE,
@@ -22,12 +23,15 @@ from dataops_ai.investigations.presentation import (
 )
 from dataops_ai.investigations.service import investigate
 from dataops_ai.investigations.store import InvestigationStore
+from dataops_ai.lake.rca import report as lake_report
+from dataops_ai.lake.tools import LakeArguments, LakeMetadataTool
 from dataops_ai.llm.models import Message
 from dataops_ai.memory.models import HistoricalIncident
 from dataops_ai.memory.store import EVENTS, RCA_LATENCY, MemoryStore
 from dataops_ai.observability.logging import logger
 from dataops_ai.playground.routing import DAG, RUN
 from dataops_ai.playground.tools import DagName
+from dataops_ai.tools.base import ToolContext
 
 router = APIRouter(prefix="/v1/investigations")
 INTENT = re.compile(
@@ -59,10 +63,45 @@ async def execute(
     runtime: Runtime,
     session_id: UUID | None = None,
 ) -> InvestigationResult:
+    if body.dag_id in (
+        "personal_health_ingestion",
+        "personal_health_silver",
+        "personal_health_gold",
+        "personal_health_data_quality",
+    ):
+        if not runtime.settings.lake_enabled:
+            raise HTTPException(404, "The synthetic lake is disabled.")
+        if body.run_id is not None or body.incident_id is not None:
+            raise HTTPException(422, "Synthetic lake RCA uses the latest catalog run.")
+        dataset = LakeArguments.model_validate(
+            {
+                "dataset": {
+                    "personal_health_ingestion": "personal_health_bronze",
+                    "personal_health_silver": "personal_health_silver",
+                    "personal_health_gold": "personal_health_gold",
+                    "personal_health_data_quality": "personal_health_gold",
+                }[body.dag_id]
+            }
+        )
+        observation = await LakeMetadataTool(
+            runtime.settings,
+            runtime.database,
+        ).execute(ToolContext(request_id=request_id), dataset)
+        result = lake_report(cast(LakeDag, body.dag_id), request_id, observation)
+        if runtime.settings.memory_enabled:
+            result.historical_incidents = await MemoryStore(
+                runtime.database, runtime.settings
+            ).related(result)
+        await InvestigationStore(runtime.database).save(
+            result, session_id, runtime.settings
+        )
+        return result
     if not runtime.settings.playground_enabled:
         raise HTTPException(404, "The Playground is disabled.")
     dag_match = DAG.search(body.query.casefold())
-    dag_id = body.dag_id or (cast(DagName, dag_match[1]) if dag_match else None)
+    dag_id = cast(DagName | None, body.dag_id) or (
+        cast(DagName, dag_match[1]) if dag_match else None
+    )
     if dag_id is None:
         raise HTTPException(422, "Specify a Playground DAG.")
     run_match = RUN.search(body.query)

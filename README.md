@@ -61,7 +61,7 @@ return a configuration error until it is set. The default Ollama URL is
 cd ~/projects/dataops-ai
 make bootstrap
 make infra-up
-make db-migrate
+uv run --locked alembic upgrade 0006_memory_permissions
 make dev
 ```
 
@@ -114,6 +114,21 @@ Every response includes an `X-Request-ID` header. Chat also returns the ID in
 its JSON payload. Tool-backed responses list the executed tools and return
 `model: null` when the agent renders the verified facts directly. Two basic
 English diagnostics remain available when the model is unavailable.
+
+## Synthetic Personal Data Lake
+
+Phase 6.1–6.5 synthetic implementation is **COMPLETE**. RustFS is the selected
+S3-compatible backend. The synthetic pipeline uses isolated PostgreSQL,
+RustFS and native Airflow, with PyArrow Parquet and bounded DuckDB aggregates.
+Follow the [synthetic pipeline procedure](docs/adr/phase-6-synthetic-pipeline.md)
+to provision the test environment and run all four DAGs.
+
+Apply `0007_lake_catalog` only to an isolated test database. The development
+setup above uses the established application revision `0006_memory_permissions`.
+The lake is disabled by default. Operational readiness is **NOT_READY**,
+independent encrypted disaster recovery is **PENDING**, real personal data
+ingestion is **NOT_AUTHORIZED**, and Phase 6.6 is **NOT_STARTED**.
+See the [operational gates](docs/adr/phase-6-operational-gates.md).
 
 ## Tests
 

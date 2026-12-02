@@ -108,3 +108,30 @@ def test_chat_executes_registered_tools_without_provider() -> None:
         assert time.json()["tools_called"] == ["current_time"]
         assert time.json()["model"] is None
         assert "Current UTC time:" in time.json()["answer"]
+
+
+def test_lake_readiness_blocks_without_configured_identity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def database_check(engine: AsyncEngine) -> str:
+        return "ok"
+
+    async def provider_check() -> str:
+        return "ok"
+
+    monkeypatch.setattr("apps.api.routes.health.database_readiness", database_check)
+    app = create_app(Settings(lake_enabled=True, lake_volume_uuid=None))
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        app.dependency_overrides[get_runtime] = lambda: replace(
+            app.state.runtime, provider_readiness=provider_check
+        )
+        response = client.get("/ready")
+        assert response.status_code == 503
+        assert response.json() == {
+            "status": "degraded",
+            "dependencies": {
+                "database": "ok",
+                "ollama": "ok",
+                "lake_storage": "volume_identity_unconfigured",
+            },
+        }
