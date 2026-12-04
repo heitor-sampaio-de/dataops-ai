@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>local.dataops.recovery</string>
+  <key>WorkingDirectory</key><string>REPOSITORY_ABSOLUTE_PATH</string>
+  <key>ProgramArguments</key><array>
+    <string>REPOSITORY_ABSOLUTE_PATH/.venv/bin/python</string>
+    <string>REPOSITORY_ABSOLUTE_PATH/ops/recovery.py</string>
+    <string>--user</string><string>OPERATOR_SHORT_NAME</string>
+    <string>--volume-uuid</string><string>EXPECTED_APFS_UUID</string>
+    <string>--tailnet</string><string>PRIVATE_HTTPS_ORIGIN</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
