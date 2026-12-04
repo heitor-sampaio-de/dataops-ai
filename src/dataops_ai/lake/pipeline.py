@@ -22,8 +22,8 @@ AGG_SCHEMA = {"kind": "string", "sample_count": "int64", "value_sum": "int64"}
 
 
 def _arrow() -> tuple[Any, Any]:
-    import pyarrow as pa  # type: ignore[import-not-found]
-    import pyarrow.parquet as pq  # type: ignore[import-not-found]
+    import pyarrow as pa
+    import pyarrow.parquet as pq
 
     return pa, pq
 
@@ -46,7 +46,7 @@ def _unpack(data: bytes) -> list[dict[str, Any]]:
 
 
 def aggregate(data: bytes, temp: Path) -> list[dict[str, Any]]:
-    import duckdb  # type: ignore[import-not-found]
+    import duckdb
 
     pa, pq = _arrow()
     table = pq.read_table(pa.BufferReader(data))

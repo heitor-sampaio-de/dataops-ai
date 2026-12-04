@@ -6,6 +6,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY_BYTES = 48 * 1024
+HEALTH_BATCH_PATH = "/api/v1/health/batches"
 
 
 class Window:
@@ -30,14 +31,20 @@ class Window:
 
 
 class BodyLimit:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, health_batch_limit: int = MAX_BODY_BYTES) -> None:
         self.app = app
+        self.health_batch_limit = health_batch_limit
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS"):
             await self.app(scope, receive, send)
             return
         body = bytearray()
+        limit = (
+            self.health_batch_limit
+            if scope.get("path") == HEALTH_BATCH_PATH
+            else MAX_BODY_BYTES
+        )
         try:
             async with timeout(10):
                 while True:
@@ -45,7 +52,7 @@ class BodyLimit:
                     if message["type"] == "http.disconnect":
                         return
                     chunk = message.get("body", b"")
-                    if len(body) + len(chunk) > MAX_BODY_BYTES:
+                    if len(body) + len(chunk) > limit:
                         await JSONResponse(
                             {"detail": "Request body too large."}, status_code=413
                         )(scope, receive, send)

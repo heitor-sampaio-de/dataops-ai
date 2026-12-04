@@ -3,12 +3,16 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -145,3 +149,76 @@ class MemoryOccurrence(Base):
     status: Mapped[str] = mapped_column(String(12))
     model: Mapped[str | None] = mapped_column(String(255))
     investigation_version: Mapped[int]
+
+
+class HealthEnrollmentChallenge(Base):
+    __tablename__ = "health_enrollment_challenges"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    code_verifier: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    datasets: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class HealthDevice(Base):
+    __tablename__ = "health_devices"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    display_name: Mapped[str] = mapped_column(String(80))
+    credential_verifier: Mapped[str] = mapped_column(String(64), unique=True)
+    credential_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    datasets: Mapped[list[str]] = mapped_column(JSON)
+    synthetic_only: Mapped[bool] = mapped_column(Boolean, default=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class HealthBatchRecord(Base):
+    __tablename__ = "health_batches"
+    __table_args__ = (
+        UniqueConstraint("device_id", "batch_id", name="uq_health_device_batch"),
+        CheckConstraint(
+            "status IN ('accepted','bronze','silver','gold','rejected','quarantined')",
+            name="ck_health_batch_status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    device_id: Mapped[UUID] = mapped_column(
+        ForeignKey("health_devices.id", ondelete="RESTRICT"), index=True
+    )
+    batch_id: Mapped[str] = mapped_column(String(64))
+    dataset: Mapped[str] = mapped_column(String(64))
+    payload_sha256: Mapped[str] = mapped_column(String(64))
+    record_count: Mapped[int] = mapped_column(Integer)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(16), default="accepted")
+    correlation_id: Mapped[UUID]
+    accepted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    publication_cursor: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class HealthAuditEvent(Base):
+    __tablename__ = "health_audit_events"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    device_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("health_devices.id", ondelete="SET NULL"), index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(48))
+    outcome: Mapped[str] = mapped_column(String(16))
+    correlation_id: Mapped[UUID | None]
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )

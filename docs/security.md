@@ -227,3 +227,20 @@ arbitrary SQL tools. Authenticated application routes persist bounded reports
 in the application database. The evidence path limits log excerpts and
 redacts known credential patterns before any excerpts reach the model or
 storage. See [Incident investigations](investigations.md).
+
+## Phase 6.6 mobile boundary
+
+Mobile device tokens are distinct from the operator token and are accepted only
+on an exact middleware allowlist. Enrollment-code creation and revocation remain
+operator operations. Enrollment codes are HMAC-verified, short-lived,
+single-use, and consumed in the same transaction that creates the device.
+Device bearer verifiers—not plaintext tokens—are stored in PostgreSQL. Dataset
+scope, expiry, revocation, checksum, device identity, batch identity, and
+synthetic-only mode are checked before durable acceptance.
+
+The iOS queue uses `completeUntilFirstUserAuthentication`, is excluded from
+backup, and keeps credentials in a device-only Keychain item. Logs and agent
+tools expose status, counts, timing, and correlation identifiers only. They do
+not expose samples, queue payloads, tokens, enrollment codes, or unrestricted
+metadata. Raw health records never enter Incident Memory or LLM evidence. See
+[Mobile health](mobile-health.md) for deletion and retention limitations.

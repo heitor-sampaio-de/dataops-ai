@@ -38,3 +38,7 @@ dataops-agent-holdout-*.json
 
 # Generated local playground credentials and runtime state
 .playground-runtime/
+
+# Xcode user settings and test results
+xcuserdata/
+*.xcresult/

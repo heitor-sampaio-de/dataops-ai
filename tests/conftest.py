@@ -10,3 +10,6 @@ def isolate_deployment_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATAOPS_OLLAMA_MODEL", "")
     monkeypatch.setenv("DATAOPS_PLAYGROUND_ENABLED", "false")
     monkeypatch.setenv("DATAOPS_MEMORY_ENABLED", "false")
+    monkeypatch.setenv("DATAOPS_HEALTH_INGESTION_ENABLED", "false")
+    monkeypatch.setenv("DATAOPS_HEALTH_SYNTHETIC_ONLY", "true")
+    monkeypatch.setenv("DATAOPS_LAKE_ENABLED", "false")
