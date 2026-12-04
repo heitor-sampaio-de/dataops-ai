@@ -7,15 +7,40 @@ existing Airflow home and published RustFS objects in place.
 
 ## Source and evidence
 
-Use `feat/phase-6.6-healthkit-collector` based on
-`92b814a1a95a5817af6d99f7abc123bbdb2e9a1d`. The phase changes are uncommitted
-at the local closure. Use the separately approved checkpoint once it exists,
-or an explicitly authorized, verified source transfer. Record the source
-checksum, tool versions, migration revision, image digests and UTC timestamps
-with the test results. The [local file inventory](mobile-health.md#exact-file-inventory)
+Use `feat/phase-6.6-healthkit-collector` and verify that it contains these
+exact commits:
+
+- Published mobile checkpoint `288c5acaa2f1af8a703f1162717b31936aa770b5`.
+- Stable recovery baseline `3ce08c2e4762501eac7f280768a7a42c468e416e`.
+- Integrated runtime source `ca98748696835ad5114a9d3a5735b405135f9a91`.
+  This is the merge commit used for runtime validation. A later documentation-only
+  commit can carry this handoff without changing the validated runtime source.
+
+Record the checked-out SHA, tool versions, migration revision, image digests
+and UTC timestamps with test results. The
+[local file inventory](mobile-health.md#exact-file-inventory)
 identifies the required source, including mobile API, migration, worker,
 DAGs, locked dependencies and tests. Keep runtime secrets and data out of
 the transfer.
+
+## Integration verification
+
+The integrated runtime passed 245 Python tests with four live opt-ins skipped
+(Incident Memory, two Airflow investigation tests, and Playground). The
+iPhone 17 simulator passed nine XCTest tests and one XCUITest. The physical
+iPhone 18 Pro Max passed nine app-hosted XCTest tests. Physical UI automation
+still needs its runner provisioning profile.
+
+The stable launcher retained `apps.api.server`. With disposable PostgreSQL
+at revision 0006, the stable app preserved authentication, disabled mobile
+routes even with the mobile environment flag present, and left the database
+revision unchanged. The independent `apps.api.disposable` smoke test bound
+only to loopback, returned HTTP 204 over trusted TLS, and rejected a hostname
+mismatch. Ruff, mypy, plist, JavaScript syntax, and Git whitespace checks
+passed. The seven recovery files match the stable baseline.
+
+These are local integration results. Synthetic end-to-end validation,
+remote deployment verification, and operational readiness remain pending.
 
 ## Preflight and isolation
 
@@ -35,6 +60,7 @@ the transfer.
    `DATAOPS_DB_USER=dataops` and the matching disposable
    `DATAOPS_DB_PASSWORD`. Use an individually restricted worker role when
    configuring integration beyond the disposable run.
+   The guarded launcher caps PostgreSQL at 512 MiB and one CPU.
 3. Run `uv run --extra data --locked alembic upgrade 0006_memory_permissions`,
    then `upgrade 0007_lake_catalog` and `upgrade 0008_health_ingestion` with
    the same command prefix. Confirm `alembic current` reports 0008. Never
@@ -72,6 +98,7 @@ the transfer.
    The stable `apps.api.main:app` used by `apps.api.server` keeps mobile
    ingestion disabled even if the mobile environment flag is present.
    Use a distinct API port and a trusted cert matching the test hostname.
+   The disposable API uses a single server with a concurrency limit of 32.
    A physical iPhone requires a separately authorized private, certificate-
    valid Tailscale HTTPS endpoint for this instance. Configure the exact
    approved `dataops-qualification.<tailnet>.ts.net` origin in the app.
