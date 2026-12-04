@@ -68,6 +68,9 @@ async def execute(
         "personal_health_silver",
         "personal_health_gold",
         "personal_health_data_quality",
+        "mobile_health_ingestion",
+        "mobile_health_silver",
+        "mobile_health_gold",
     ):
         if not runtime.settings.lake_enabled:
             raise HTTPException(404, "The synthetic lake is disabled.")
@@ -80,6 +83,9 @@ async def execute(
                     "personal_health_silver": "personal_health_silver",
                     "personal_health_gold": "personal_health_gold",
                     "personal_health_data_quality": "personal_health_gold",
+                    "mobile_health_ingestion": "mobile_health_bronze",
+                    "mobile_health_silver": "mobile_health_silver",
+                    "mobile_health_gold": "mobile_health_gold",
                 }[body.dag_id]
             }
         )

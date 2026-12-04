@@ -14,6 +14,9 @@ LakeDag = Literal[
     "personal_health_silver",
     "personal_health_gold",
     "personal_health_data_quality",
+    "mobile_health_ingestion",
+    "mobile_health_silver",
+    "mobile_health_gold",
 ]
 
 

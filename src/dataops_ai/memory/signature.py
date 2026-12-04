@@ -42,7 +42,7 @@ def fingerprints(report: InvestigationResult, environment: str) -> list[Fingerpr
         or not IDENTIFIER.fullmatch(report.run_id)
     ):
         return []
-    if report.dag_id.startswith("personal_health_"):
+    if report.dag_id.startswith(("personal_health_", "mobile_health_")):
         for item in report.evidence:
             if item.tool != "lake_dataset_metadata" or item.reliability != "DIRECT":
                 continue

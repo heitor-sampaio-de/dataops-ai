@@ -1,5 +1,6 @@
 from hashlib import sha256
 from ipaddress import ip_address
+from re import fullmatch
 from secrets import compare_digest, token_urlsafe
 from time import monotonic
 from urllib.parse import urlsplit
@@ -16,6 +17,15 @@ SESSION_PATH = "/v1/auth/session"
 SESSION_SECONDS = 1800
 HTTPS_COOKIE = "__Host-dataops_session"
 LOCAL_COOKIE = "dataops_local_session"
+DEVICE_AUTH_PATHS = {
+    ("GET", "/api/v1/health/probe"),
+    ("POST", "/api/v1/health/devices/enroll"),
+    ("POST", "/api/v1/health/batches"),
+    ("GET", "/api/v1/health/sync/status"),
+    ("GET", "/api/v1/health/datasets"),
+    ("GET", "/api/v1/health/capabilities"),
+}
+DEVICE_STATUS_PREFIX = "/api/v1/health/batches/"
 
 
 def is_loopback(host: str | None) -> bool:
@@ -97,6 +107,23 @@ class Security:
         return None
 
     def authorize(self, request: Request, settings: Settings) -> JSONResponse | None:
+        if request.url.path.startswith("/api/v1/health/") and (
+            not settings.health_ingestion_enabled
+        ):
+            return JSONResponse(
+                {"detail": "Health ingestion is disabled."}, status_code=404
+            )
+        delegated = (request.method, request.url.path) in DEVICE_AUTH_PATHS or (
+            request.method == "GET"
+            and fullmatch(
+                DEVICE_STATUS_PREFIX + r"[A-Za-z0-9._:-]{1,64}", request.url.path
+            )
+            is not None
+        )
+        if delegated:
+            # The probe is empty. Other exact routes enforce enrollment codes or
+            # device credentials. Administrative routes never use this path.
+            return None
         if not settings.api_auth_enabled:
             # Prevent arbitrary DNS names from reaching unauthenticated loopback data.
             if not is_loopback(request.url.hostname):

@@ -1,0 +1,25 @@
+{
+  "batch_id": "fixture-batch-001",
+  "created_at": "2026-12-02T12:00:00Z",
+  "dataset": "personal_health",
+  "device_id": "00000000-0000-4000-8000-000000000001",
+  "records": [
+    {
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "end_time": "2026-12-02T12:00:00Z",
+      "metadata": {},
+      "metric_type": "heart_rate",
+      "operation": "upsert",
+      "record_id": "synthetic-sample-001",
+      "record_type": "quantity",
+      "schema_version": "1.0",
+      "source": "apple_health",
+      "source_application": "synthetic.health",
+      "start_time": "2026-12-02T12:00:00Z",
+      "unit": "count/min",
+      "value": 72.0
+    }
+  ],
+  "schema_version": "1.0",
+  "synthetic": true
+}

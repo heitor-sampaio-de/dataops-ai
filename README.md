@@ -46,7 +46,7 @@ brew install --cask docker-desktop  # if Docker Desktop is missing
 
 ```sh
 brew install ollama
-ollama serve
+make ollama-dev
 ```
 
 In another terminal, choose an Ollama model and pull it, for example
@@ -127,7 +127,9 @@ Apply `0007_lake_catalog` only to an isolated test database. The development
 setup above uses the established application revision `0006_memory_permissions`.
 The lake is disabled by default. Operational readiness is **NOT_READY**,
 independent encrypted disaster recovery is **PENDING**, real personal data
-ingestion is **NOT_AUTHORIZED**, and Phase 6.6 is **NOT_STARTED**.
+ingestion is **NOT_AUTHORIZED**. Phase 6.6 synthetic mobile collector source is
+implemented on `feat/phase-6.6-healthkit-collector`; it is not deployed to the
+Mac Mini. See the [mobile health guide](docs/mobile-health.md).
 See the [operational gates](docs/adr/phase-6-operational-gates.md).
 
 ## Tests

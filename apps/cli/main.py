@@ -11,9 +11,20 @@ from apps.cli.holdout import evaluate_holdout
 from apps.cli.security import local_address
 from dataops_ai.agents.uncertainty_planner import UncertaintyAwarePlanner
 from dataops_ai.config.settings import Settings
+from dataops_ai.lake.disposable import DisposableServiceError, launch_postgres
 from dataops_ai.llm.base import LLMError
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+
+@app.command()
+def start_disposable_postgres(port: int = 55432) -> None:
+    """Start a fresh Phase 6.6 database only after loopback checks."""
+    try:
+        typer.echo(launch_postgres(port))
+    except DisposableServiceError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
 
 
 def request(method: str, path: str, body: dict[str, str] | None = None) -> None:

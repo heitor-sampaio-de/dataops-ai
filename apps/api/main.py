@@ -12,13 +12,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.cors import CORSMiddleware
 
 from apps.api.dependencies.auth import Security
-from apps.api.dependencies.limits import BodyLimit
+from apps.api.dependencies.limits import MAX_BODY_BYTES, BodyLimit
 from apps.api.dependencies.runtime import Runtime
 from apps.api.routes import (
     agent,
     auth,
     chat,
     health,
+    health_ingestion,
     investigations,
     memory,
     playground,
@@ -29,6 +30,7 @@ from dataops_ai.agents.baseline_planner import BaselinePlanner
 from dataops_ai.agents.dataops_agent import DataOpsAgent
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.session import create_engine
+from dataops_ai.health.tools import HealthSyncMetadataTool
 from dataops_ai.lake.tools import LakeMetadataTool
 from dataops_ai.llm.base import LLMConfigurationError
 from dataops_ai.llm.models import LLMResponse, Message
@@ -68,6 +70,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             register_playground(tools, config)
         if config.lake_enabled:
             tools.register(LakeMetadataTool(config, database))
+        if config.health_ingestion_enabled:
+            tools.register(HealthSyncMetadataTool(database))
         try:
             async with httpx.AsyncClient(
                 base_url=str(config.ollama_url),
@@ -108,7 +112,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
     )
     application.state.security = security
-    application.add_middleware(BodyLimit)
+    application.add_middleware(
+        BodyLimit,
+        health_batch_limit=(
+            config.health_batch_max_bytes
+            if config.health_ingestion_enabled
+            else MAX_BODY_BYTES
+        ),
+    )
 
     @application.middleware("http")
     async def correlate(
@@ -134,7 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if denied is None and chat_request and not security.chat.allow():
                     denied = security.limited("chat")
                 response = denied if denied is not None else await call_next(request)
-                if request.url.path.startswith("/v1/"):
+                if request.url.path.startswith(("/v1/", "/api/v1/health/")):
                     response.headers["Cache-Control"] = "no-store"
             except Exception as exc:
                 logger.error(
@@ -203,10 +214,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=config.cors_origins,
             allow_methods=["GET", "POST", "DELETE"],
-            allow_headers=["Authorization", "Content-Type"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "Idempotency-Key",
+                "X-Payload-SHA256",
+            ],
         )
     application.include_router(auth.router)
     application.include_router(health.router)
+    application.include_router(health_ingestion.router)
     application.include_router(system.router)
     application.include_router(agent.router)
     application.include_router(chat.router)
@@ -217,4 +234,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return application
 
 
-app = create_app()
+def create_stable_app() -> FastAPI:
+    # The persistent launcher targets this app. Only the disposable entry
+    # point supplies an explicitly enabled mobile-ingestion configuration.
+    return create_app(Settings(health_ingestion_enabled=False))
+
+
+app = create_stable_app()

@@ -2,8 +2,9 @@
 
 ## Phase authorization
 
-**Current authorized scope is Phase 6.1–6.5 only.** Phase 6.6 and later
-require explicit user authorization.
+**Current authorized scope is Phase 6.1–6.6 only.** Phase 6.7 and later
+require explicit user authorization. Real personal-data ingestion remains
+separately unauthorized.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -29,7 +30,9 @@ require explicit user authorization.
 - Operational readiness — **NOT_READY**
 - Independent encrypted disaster recovery — **PENDING**
 - Real personal data ingestion — **NOT_AUTHORIZED**
-- Phase 6.6 — **NOT_STARTED**
+- Phase 6.6 synthetic implementation — **SOURCE_IMPLEMENTED**; simulator and
+  isolated backend validation are tracked in [Mobile health](mobile-health.md)
+- Phase 6.7 and later — **NOT_AUTHORIZED**
 
 ## Planned phases
 
@@ -66,3 +69,9 @@ See the [object storage ADR](adr/0001-phase-6-object-storage.md) for the
 selected RustFS backend and its qualification. See the
 [synthetic execution procedure](adr/phase-6-synthetic-pipeline.md) for
 migration, acceptance results and opt-in test coverage.
+
+## Phase 6.6 mobile health collector
+
+The native SwiftUI application, synthetic provider, durable queue, device API,
+typed mobile lake adapter, and isolated migration are described in
+[Mobile health](mobile-health.md). Real HealthKit collection is fail-closed.

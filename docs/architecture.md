@@ -89,3 +89,15 @@ grounded in current evidence. Two application PostgreSQL tables persist
 versioned signatures and distinct executions through a restricted database role.
 The existing web application exposes an incident timeline and on-demand
 evidence. See [Incident Memory](incident-memory.md).
+
+## Synthetic mobile health collection
+
+The Phase 6.6 iOS app uses protocol-isolated synthetic and HealthKit providers,
+an actor-owned SQLite queue, Keychain device credentials, and an authenticated
+FastAPI adapter. PostgreSQL acknowledges a batch only after the acceptance
+transaction commits. A separate mobile lake adapter preserves typed quantity,
+sleep, workout, and deletion records instead of changing the Phase 6.1–6.5
+integer schema. Bronze/Silver publication remains manifest-based; Gold is a
+current-state snapshot so tombstones remove deleted logical records. See
+[Mobile health](mobile-health.md) and
+[ADR 0002](adr/0002-phase-6.6-mobile-health.md).

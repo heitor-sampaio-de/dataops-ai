@@ -17,7 +17,12 @@ from dataops_ai.tools.base import Tool, ToolContext, ToolSpec
 
 class LakeArguments(BaseModel, extra="forbid"):
     dataset: Literal[
-        "personal_health_bronze", "personal_health_silver", "personal_health_gold"
+        "personal_health_bronze",
+        "personal_health_silver",
+        "personal_health_gold",
+        "mobile_health_bronze",
+        "mobile_health_silver",
+        "mobile_health_gold",
     ]
 
 
@@ -68,6 +73,8 @@ class LakeMetadataTool(Tool[LakeArguments]):
         upstream = {
             "personal_health_silver": "personal_health_bronze",
             "personal_health_gold": "personal_health_silver",
+            "mobile_health_silver": "mobile_health_bronze",
+            "mobile_health_gold": "mobile_health_silver",
         }.get(arguments.dataset)
         async with self.database.connect() as conn:
             upstream_cursor: int | None = None

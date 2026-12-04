@@ -16,11 +16,16 @@ to wait for PostgreSQL, then `make db-migrate` to apply the schema.
 | `DATAOPS_STORE_AGENT_RUNS` | Explicitly opt in to storing successful prompts and answers |
 | `DATAOPS_ALLOWED_ORIGINS` | empty | Optional comma-separated, exact CORS origins for bearer clients |
 | `DATAOPS_API_URL` | API location used by the CLI |
+| `DATAOPS_HEALTH_INGESTION_ENABLED` | Fail-closed mobile API gate; defaults to `false` |
+| `DATAOPS_HEALTH_SYNTHETIC_ONLY` | Must remain `true` in Phase 6.6 |
+| `DATAOPS_HEALTH_CREDENTIAL_PEPPER` | High-entropy server-only verifier pepper |
 
 If `/ready` reports `database: unavailable`, check `docker compose ps` and the
 connection variables. If it reports `ollama: unconfigured` or `model_missing`,
 check the model tag against `ollama list`. If it reports `unavailable`, check
-`ollama serve` and the configured endpoint. The database probe tests
+`make ollama-dev` and the configured endpoint. The guarded launcher refuses to
+replace an existing listener and binds new development instances to IPv4
+loopback. The database probe tests
 connectivity. Use `uv run alembic current` to inspect the schema revision.
 
 Use `make test`, `make lint`, and `make typecheck` before submitting changes.
@@ -133,3 +138,11 @@ Use `make playground-up` and restart the local API from the project root.
 Run the standard tests with `uv run --locked pytest`. The opt-in Playground
 integration test triggers synthetic runs and mutates disposable Playground data.
 See [Playground](playground.md) for commands and prerequisites.
+
+## iOS collector development
+
+Open `apps/ios/DataOpsHealthCollector/DataOpsHealthCollector.xcodeproj` in
+Xcode. Command-line simulator build and test commands, disposable PostgreSQL
+setup, enrollment, and signing limitations are in
+[Mobile health](mobile-health.md). Do not enable the mobile API against an
+existing database until the separate deployment session is authorized.

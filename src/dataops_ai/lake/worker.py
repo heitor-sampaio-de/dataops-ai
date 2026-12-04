@@ -14,8 +14,8 @@ from dataops_ai.lake.storage import S3ObjectStore
 
 
 def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
-    import boto3  # type: ignore[import-not-found]
-    from botocore.config import Config  # type: ignore[import-not-found]
+    import boto3
+    from botocore.config import Config
 
     settings = Settings()
     if not settings.lake_enabled:

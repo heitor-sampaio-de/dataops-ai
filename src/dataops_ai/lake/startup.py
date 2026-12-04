@@ -2,10 +2,10 @@
 
 import os
 import stat
-import subprocess
 from pathlib import Path
 from uuid import UUID
 
+from dataops_ai.lake.disposable import DisposableServiceError, launch
 from dataops_ai.lake.preflight import (
     StorageUnavailable,
     preflight,
@@ -74,13 +74,9 @@ def start_storage(volume_uuid: UUID, mount: Path, runtime_dir: Path) -> None:
     except (OSError, ValueError):
         raise StorageUnavailable("storage_configuration_invalid", "rustfs") from None
     try:
-        subprocess.run(
+        launch(
             [
-                "docker",
-                "run",
-                "--detach",
-                "--pull",
-                "never",
+                "--rm",
                 "--name",
                 CONTAINER,
                 "--platform",
@@ -110,11 +106,9 @@ def start_storage(volume_uuid: UUID, mount: Path, runtime_dir: Path) -> None:
                 "RUSTFS_ADDRESS=0.0.0.0:9000",
                 "--env",
                 "RUSTFS_TLS_PATH=/tls",
-                IMAGE,
             ],
-            capture_output=True,
-            check=True,
-            timeout=30,
+            IMAGE,
+            {"9000/tcp": 19090},
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, DisposableServiceError):
         raise StorageUnavailable("storage_start_failed", "rustfs") from None

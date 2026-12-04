@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     lake_enabled: bool = False
     lake_volume_uuid: UUID | None = None
     lake_mount: Path = Path("/Volumes/DataOpsLake")
+    health_ingestion_enabled: bool = False
+    health_synthetic_only: bool = True
+    health_credential_pepper: SecretStr = SecretStr("")
+    health_batch_max_records: int = Field(default=250, ge=1, le=1000)
+    health_batch_max_bytes: int = Field(default=512 * 1024, ge=1024, le=2 * 1024 * 1024)
+    health_enrollment_ttl_seconds: int = Field(default=600, ge=60, le=3600)
+    health_device_credential_days: int = Field(default=90, ge=1, le=365)
 
     @model_validator(mode="after")
     def validate_api_security(self) -> Self:
@@ -76,6 +83,18 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "Set a high-entropy token with 32–128 printable ASCII characters."
+                )
+        if self.health_ingestion_enabled:
+            if not self.api_auth_enabled:
+                raise ValueError("Health ingestion requires operator authentication.")
+            pepper = self.health_credential_pepper.get_secret_value()
+            if len(pepper) < 32 or len(set(pepper)) < 12:
+                raise ValueError(
+                    "Health ingestion requires a high-entropy credential pepper."
+                )
+            if not self.health_synthetic_only:
+                raise ValueError(
+                    "Phase 6.6 health ingestion must remain synthetic-only."
                 )
         for value in self.cors_origins:
             origin = urlsplit(value)
