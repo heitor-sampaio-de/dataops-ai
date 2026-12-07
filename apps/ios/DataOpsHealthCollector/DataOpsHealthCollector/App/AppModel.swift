@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
   @Published var lake: LakeStatus?
   @Published var serverBatchStatus: String?
   @Published private(set) var automaticSync = UserDefaults.standard.bool(forKey: "automaticSync")
+  @Published private(set) var mode = CollectorMode.saved
+  @Published private(set) var changingMode = false
 
   private let keychain = KeychainStore()
   private var queue: QueueStore?
@@ -25,14 +27,37 @@ final class AppModel: ObservableObject {
   private var lastNetworkAvailable = false
   private var wakePending = false
   private var retryWake: Task<Void, Never>?
+  private var syncTask: Task<SyncSnapshot, Never>?
+
+  func selectMode(_ next: CollectorMode) async {
+    guard !changingMode, mode != next else { return }
+    changingMode = true
+    defer { changingMode = false }
+    if !next.allowsNetwork {
+      mode = next
+      UserDefaults.standard.set(next.rawValue, forKey: "collector-mode")
+      retryWake?.cancel()
+      syncTask?.cancel()
+      wakePending = false
+      BackgroundCoordinator.shared.cancel()
+    }
+    await CollectorNetwork.shared.changeMode(next)
+    if !next.allowsNetwork { _ = await syncTask?.value }
+    mode = next
+    UserDefaults.standard.set(next.rawValue, forKey: "collector-mode")
+  }
 
   var syncUnavailableReason: String? {
+    if changingMode || !mode.allowsNetwork { return "Synchronization is disabled in this mode." }
     if isWorking { return "Another operation is in progress." }
     if queue == nil { return "Local queue storage is unavailable." }
     return engine == nil ? "Enroll this device before collecting synthetic records." : nil
   }
 
   var enrollmentUnavailableReason: String? {
+    if changingMode || !mode.allowsNetwork {
+      return "Enrollment is available only in Synthetic Mode."
+    }
     if isWorking { return "Another operation is in progress." }
     if queue == nil { return "Local queue storage is unavailable." }
     if UserDefaults.standard.string(forKey: "deviceID") != nil {
@@ -113,7 +138,7 @@ final class AppModel: ObservableObject {
   }
 
   func syncNow(retryOnly: Bool = false, refreshStatus: Bool = true) async {
-    guard !isWorking else { return }
+    guard !isWorking, mode.allowsNetwork, !changingMode else { return }
     guard engine != nil else {
       snapshot.phase = .waitingForEnrollment
       snapshot.lastError = "Enroll this device before collecting synthetic records."
@@ -139,7 +164,7 @@ final class AppModel: ObservableObject {
   }
 
   func reconcile() async {
-    guard automaticSync, engine != nil else { return }
+    guard mode.allowsNetwork, !changingMode, automaticSync, engine != nil else { return }
     if isWorking {
       wakePending = true
       return
@@ -156,13 +181,21 @@ final class AppModel: ObservableObject {
   }
 
   private func runSync(_ trigger: SyncTrigger, refreshStatus: Bool) async {
-    guard let engine else { return }
+    guard mode.allowsNetwork, !changingMode, let engine else { return }
     isWorking = true
-    snapshot = await engine.synchronize(trigger)
+    let work = Task { await engine.synchronize(trigger) }
+    syncTask = work
+    snapshot = await withTaskCancellationHandler {
+      await work.value
+    } onCancel: {
+      work.cancel()
+    }
+    syncTask = nil
     if let queue { activity = (try? await queue.recent()) ?? [] }
     if refreshStatus && !Task.isCancelled { await checkConnectivity() }
     let nextRetry = try? await queue?.nextRetryDate()
     isWorking = false
+    guard mode.allowsNetwork, !changingMode else { return }
     if automaticSync && snapshot.queueDepth > 0 { BackgroundCoordinator.shared.schedule() }
     retryWake?.cancel()
     if automaticSync, lastNetworkAvailable, let nextRetry, nextRetry > Date() {
@@ -180,6 +213,7 @@ final class AppModel: ObservableObject {
   }
 
   func checkConnectivity() async {
+    guard mode.allowsNetwork, !changingMode else { return }
     let origin =
       engine == nil ? AppConfiguration.backendURL(backendURLText) : configuration.backendURL
     guard let origin else {
@@ -219,7 +253,9 @@ final class AppModel: ObservableObject {
   }
 
   func runBackgroundSync() async -> Bool {
-    guard automaticSync, engine != nil, !isWorking else { return false }
+    guard mode.allowsNetwork, !changingMode, automaticSync, engine != nil, !isWorking else {
+      return false
+    }
     await reconcile()
     return !Task.isCancelled && snapshot.lastError == nil
   }

@@ -10,7 +10,7 @@
 <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 <key>LSRequiresIPhoneOS</key><true/>
-<key>NSHealthShareUsageDescription</key><string>Health access is disabled in Phase 6.6. A later explicitly authorized phase may use read-only access to synchronize selected metrics.</string>
+<key>NSHealthShareUsageDescription</key><string>Read selected Apple Health measurements to discover what your devices export. Discovery data stays on this iPhone and is never synchronized.</string>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>com.heitorsampaio.DataOpsHealthCollector.refresh</string></array>
 <key>UIBackgroundModes</key><array><string>fetch</string></array>
 <key>UILaunchScreen</key><dict/>

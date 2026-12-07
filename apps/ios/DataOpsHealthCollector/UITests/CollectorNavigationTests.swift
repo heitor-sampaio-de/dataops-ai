@@ -2,6 +2,28 @@ import XCTest
 
 final class CollectorNavigationTests: XCTestCase {
   @MainActor
+  func testDiscoveryModeIsIsolatedAndSurvivesRestart() {
+    let app = XCUIApplication()
+    app.launch()
+    app.tabBars.buttons["Discovery"].tap()
+    app.buttons["Enter Local Discovery"].tap()
+    XCTAssertTrue(app.navigationBars["Local Discovery"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Connect Apple Health"].isEnabled)
+    XCTAssertTrue(app.staticTexts["discoveryStatus"].label.contains("supported physical iPhone"))
+    XCUIDevice.shared.press(.home)
+    app.activate()
+    XCTAssertTrue(app.buttons["Find sources"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["Find sources"].isEnabled)
+    XCTAssertFalse(app.tabBars.buttons["Sync"].exists)
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.navigationBars["Local Discovery"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.tabBars.buttons["Sync"].exists)
+    app.buttons["Exit Discovery"].tap()
+    XCTAssertTrue(app.staticTexts["SYNTHETIC DEMO DATA"].waitForExistence(timeout: 5))
+  }
+
+  @MainActor
   func testSyntheticScreensAndDisabledHealthKit() {
     let app = XCUIApplication()
     app.launch()

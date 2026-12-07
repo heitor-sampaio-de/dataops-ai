@@ -46,7 +46,7 @@ struct HealthAPIClient: NetworkTransporting {
     var request = URLRequest(url: baseURL.appending(path: "api/v1/health/probe"))
     request.timeoutInterval = 8
     request.httpShouldHandleCookies = false
-    let (_, response) = try await session.data(for: request)
+    let (_, response) = try await CollectorNetwork.shared.send(request, using: session)
     guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
     guard http.statusCode == 204 else { throw APIError.status(http.statusCode) }
   }
@@ -81,7 +81,7 @@ struct HealthAPIClient: NetworkTransporting {
     guard AppConfiguration.backendURL(baseURL.absoluteString) != nil else {
       throw APIError.invalidResponse
     }
-    let (data, response) = try await session.data(for: request)
+    let (data, response) = try await CollectorNetwork.shared.send(request, using: session)
     guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
     guard (200..<300).contains(http.statusCode) else { throw APIError.status(http.statusCode) }
     let decoder = JSONDecoder()
@@ -144,10 +144,12 @@ struct EnrollmentResult: Decodable, Sendable {
 }
 
 enum APIError: LocalizedError {
+  case networkBlocked
   case invalidResponse
   case status(Int)
   var errorDescription: String? {
     switch self {
+    case .networkBlocked: "Network access is disabled outside Synthetic Mode."
     case .invalidResponse: "The backend returned an invalid response."
     case .status(let code): "The backend rejected the request (HTTP \(code))."
     }
