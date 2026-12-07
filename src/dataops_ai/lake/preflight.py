@@ -1,5 +1,6 @@
 """Host-side guard for the Mac Data Lake. Never reads recovery credentials."""
 
+import errno
 import os
 import plistlib
 import shutil
@@ -114,6 +115,8 @@ def validate_directory(path: Path, device: int) -> None:
     except (OSError, RuntimeError) as exc:
         if isinstance(exc, StorageUnavailable):
             raise
+        if isinstance(exc, OSError) and exc.errno in (errno.EIO, errno.ENODEV):
+            raise StorageUnavailable("STORAGE_IO_FAILURE", "external") from None
         raise StorageUnavailable("storage_path_unavailable", path.name) from None
 
 
@@ -138,7 +141,9 @@ def preflight(expected_uuid: UUID, mount: Path = DEFAULT_MOUNT) -> list[Capacity
                 **targets,
             }.items()
         ]
-    except OSError:
+    except OSError as exc:
+        if exc.errno in (errno.EIO, errno.ENODEV):
+            raise StorageUnavailable("STORAGE_IO_FAILURE", "external") from None
         raise StorageUnavailable("filesystem_unavailable", "external") from None
 
 

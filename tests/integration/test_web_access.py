@@ -100,3 +100,37 @@ def test_loopback_development_rejects_external_browser_host() -> None:
             client.get("/v1/tools", headers={"Host": "other.example"}).status_code
             == 403
         )
+
+
+def test_core_readiness_when_lake_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataops_ai.lake.preflight import StorageUnavailable
+
+    async def database_check(engine: AsyncEngine) -> str:
+        return "ok"
+
+    async def provider_check() -> str:
+        return "ok"
+
+    def unavailable(settings: Settings) -> None:
+        raise StorageUnavailable("STORAGE_CIRCUIT_OPEN", "external")
+
+    monkeypatch.setattr("apps.api.routes.health.database_readiness", database_check)
+    monkeypatch.setattr("apps.api.routes.health.require_storage", unavailable)
+    app = create_app(
+        Settings(api_auth_enabled=True, api_token=SecretStr(TOKEN), lake_enabled=True)
+    )
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        app.dependency_overrides[get_runtime] = lambda: replace(
+            app.state.runtime, provider_readiness=provider_check
+        )
+        assert client.get("/v1/resilience").status_code == 401
+        assert client.post("/v1/resilience", headers=auth).status_code == 405
+        assert client.get("/v1/readiness/core", headers=auth).status_code == 200
+        assert client.get("/v1/readiness/storage", headers=auth).status_code == 503
+        response = client.get("/ready", headers=auth)
+        assert response.status_code == 503
+        assert response.json()["dependencies"]["lake_storage"] == "STORAGE_CIRCUIT_OPEN"
+        assert "/Volumes/" not in response.text

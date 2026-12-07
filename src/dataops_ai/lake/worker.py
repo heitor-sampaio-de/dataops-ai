@@ -8,14 +8,19 @@ from sqlalchemy import create_engine
 
 from dataops_ai.config.settings import Settings
 from dataops_ai.lake.catalog import Catalog
-from dataops_ai.lake.operations import require_storage
+from dataops_ai.lake.operations import require_storage, worker_slot
 from dataops_ai.lake.pipeline import Pipeline
 from dataops_ai.lake.storage import S3ObjectStore
 
 
 def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
-    import boto3  # type: ignore[import-not-found]
-    from botocore.config import Config  # type: ignore[import-not-found]
+    with worker_slot():
+        return _run(stage, start, stop)
+
+
+def _run(stage: str, start: int, stop: int) -> object:
+    import boto3
+    from botocore.config import Config
 
     settings = Settings()
     if not settings.lake_enabled:
@@ -54,6 +59,7 @@ def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
                     s3={"addressing_style": "path"},
                     connect_timeout=5,
                     read_timeout=30,
+                    retries={"total_max_attempts": 1},
                 ),
             )
         )
