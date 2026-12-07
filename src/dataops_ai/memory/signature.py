@@ -53,10 +53,11 @@ def fingerprints(report: InvestigationResult, environment: str) -> list[Fingerpr
                 evidence = LakeEvidence.model_validate_json(item.summary)
             except ValueError:
                 continue
-            if (
-                evidence.run_id == report.run_id
-                and evidence.status == "blocked"
+            if evidence.run_id == report.run_id and (
+                evidence.status == "blocked"
                 and evidence.failure_code in STORAGE_CODES
+                or evidence.status == "failed"
+                and evidence.failure_code in {"schema_drift", "pipeline_failed"}
             ):
                 category = classification(evidence.failure_code)
                 scope = (environment, SOURCE, report.dag_id, "publication")

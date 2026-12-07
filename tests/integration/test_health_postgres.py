@@ -111,6 +111,12 @@ def test_device_enrollment_idempotency_scope_and_revocation(
         assert duplicate.status_code == 200
         assert duplicate.json()["duplicate"] is True
         assert duplicate.json()["correlation_id"] == accepted.json()["correlation_id"]
+        metrics = client.get("/v1/agent/analytics/operations", headers=OPERATOR)
+        assert metrics.status_code == 200
+        assert metrics.json()["records_by_status"]["accepted"] >= 1
+        assert metrics.json()["replay_rate"] > 0
+        assert metrics.json()["quarantined_batch_rate"] == 0
+        assert client.get("/v1/agent/analytics/operations").status_code == 401
 
         conflict = batch(first_id)
         conflict_payload = conflict.model_dump(mode="json", exclude_none=True)
@@ -241,8 +247,10 @@ def test_mobile_catalog_hides_interrupted_publication_and_recovers() -> None:
                 pipeline.read_gold()
             available = True
             store.fail_after_read = False
-            assert pipeline.read_gold() == [
-                {"metric_type": "heart_rate", "sample_count": 1, "value_sum": 72.0}
-            ]
+            [result] = pipeline.read_gold()
+            assert result["metric_type"] == "heart_rate"
+            assert result["sample_count"] == 1
+            assert result["value_sum"] == 72.0
+            assert result["unit"] == "count/min"
     finally:
         engine.dispose()

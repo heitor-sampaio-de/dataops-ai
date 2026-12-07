@@ -144,7 +144,8 @@ def test_mobile_pipeline_propagates_deletion_to_gold_snapshot() -> None:
     assert pipeline.transform_gold()
 
     manifest = catalog.published("mobile_health_gold")[-1]
-    assert manifest["quality"] == {"accepted": 0, "deleted": 1}
+    assert manifest["quality"]["accepted"] == 0
+    assert manifest["quality"]["deleted"] == 1
     assert manifest["parents"] == [
         entry["batch"] for entry in catalog.published("mobile_health_silver")
     ]

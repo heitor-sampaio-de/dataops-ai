@@ -98,3 +98,13 @@ Mobile, resilience, and R2 passed scoped synthetic qualification in isolation
 through 100,000 mobile records. The
 [combined qualification ADR](adr/0005-phase-6.6-integrated-qualification.md)
 records provider boundaries, the synthetic procedure, and remaining gates.
+
+## Phase 6.7-B.1 — Synthetic HALO backend
+
+Scoped backend qualification passed on disposable PostgreSQL, isolated
+Airflow, private R2 and disposable RustFS. See the
+[HALO backend qualification](phase-6.7-b1-halo-backend.md) for contracts,
+aggregation rules, benchmark results and rollback boundaries.
+
+Operational readiness remains **NOT_READY**. Independent encrypted disaster
+recovery remains **BLOCKED**. Phase 6.7-B.2 is **NOT_STARTED**.

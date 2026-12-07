@@ -16,6 +16,9 @@ QUANTITY_UNITS = {
     "resting_heart_rate": {"count/min"},
     "steps": {"count"},
     "active_energy": {"kcal"},
+    "oxygen_saturation": {"percent"},
+    "body_temperature": {"degC"},
+    "hrv_rmssd": {"ms"},
 }
 
 
@@ -38,7 +41,7 @@ class CanonicalModel(BaseModel):
 
 
 class RecordBase(CanonicalModel):
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     record_id: str = Field(min_length=1, max_length=128)
     device_id: str = Field(min_length=1, max_length=128)
     source: Literal["apple_health"] = "apple_health"
@@ -99,6 +102,9 @@ class QuantityRecord(RecordBase):
         "resting_heart_rate",
         "steps",
         "active_energy",
+        "oxygen_saturation",
+        "body_temperature",
+        "hrv_rmssd",
     ]
     value: float
     unit: str = Field(min_length=1, max_length=32)
@@ -109,6 +115,8 @@ class QuantityRecord(RecordBase):
             raise ValueError("quantity value must be finite and non-negative")
         if self.unit not in QUANTITY_UNITS[self.metric_type]:
             raise ValueError("unit is not supported for metric_type")
+        if self.metric_type == "oxygen_saturation" and self.value > 100:
+            raise ValueError("oxygen saturation must be on the 0–100 scale")
         return self
 
 
@@ -133,7 +141,7 @@ class WorkoutRecord(RecordBase):
 
 class DeletedRecord(CanonicalModel):
     record_type: Literal["deleted"] = "deleted"
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     record_id: str = Field(min_length=1, max_length=128)
     device_id: str = Field(min_length=1, max_length=128)
     source: Literal["apple_health"] = "apple_health"
@@ -179,7 +187,7 @@ HealthRecord = Annotated[
 
 
 class HealthBatch(CanonicalModel):
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.0"
     batch_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._:-]+$")
     device_id: str = Field(min_length=1, max_length=128)
     dataset: Literal["personal_health"] = "personal_health"
@@ -206,6 +214,25 @@ class HealthBatch(CanonicalModel):
     def consistent_device(self) -> "HealthBatch":
         if any(record.device_id != self.device_id for record in self.records):
             raise ValueError("record device_id must match batch device_id")
+        if any(record.schema_version != self.schema_version for record in self.records):
+            raise ValueError("record version must match batch version")
+        if self.schema_version == "1.0" and any(
+            isinstance(record, QuantityRecord)
+            and record.metric_type
+            in {"oxygen_saturation", "body_temperature", "hrv_rmssd"}
+            for record in self.records
+        ):
+            raise ValueError("HALO quantity metrics require schema 1.1")
+        if self.schema_version == "1.1" and any(
+            (
+                isinstance(record, (SleepSessionRecord, SleepStageRecord))
+                or isinstance(record, QuantityRecord)
+                and record.metric_type == "steps"
+            )
+            and record.end_time <= record.start_time
+            for record in self.records
+        ):
+            raise ValueError("interval metrics require a positive duration")
         identities = [record.record_id for record in self.records]
         if len(identities) != len(set(identities)):
             raise ValueError("record identifiers must be unique within a batch")

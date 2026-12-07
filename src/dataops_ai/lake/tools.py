@@ -149,7 +149,19 @@ class LakeMetadataTool(Tool[LakeArguments]):
             evidence.quality = {
                 key: value
                 for key, value in manifest.quality.items()
-                if key in {"accepted", "invalid", "duplicates", "late", "deleted"}
+                if key
+                in {
+                    "accepted",
+                    "invalid",
+                    "duplicates",
+                    "late",
+                    "deleted",
+                    "received",
+                    "tombstone_events",
+                    "suppressed",
+                    "source_freshness_epoch",
+                    "interval_conflicts",
+                }
                 and type(value) is int
             }
             evidence.parent_batches = manifest.parents

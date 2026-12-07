@@ -2,13 +2,16 @@
 
 import json
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from hashlib import sha256
 from typing import Any, Protocol
 from uuid import uuid4
 
 from dataops_ai.health.contracts import HealthBatch
+from dataops_ai.lake.catalog import SchemaDrift
+from dataops_ai.lake.mobile_metrics import domain_rows
 from dataops_ai.lake.operations import guarded_query
-from dataops_ai.lake.pipeline import _arrow, _unpack, parquet
+from dataops_ai.lake.pipeline import _unpack, parquet
 from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.storage import ObjectStore
 
@@ -34,6 +37,10 @@ MOBILE_GOLD_SCHEMA = {
     "metric_type": "string",
     "sample_count": "int64",
     "value_sum": "double",
+    "start_utc": "string",
+    "end_utc": "string",
+    "unit": "string",
+    "stage": "string",
 }
 
 
@@ -82,26 +89,7 @@ def rows(batch: HealthBatch) -> list[dict[str, Any]]:
 
 
 def aggregate_mobile(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    import duckdb
-
-    pa, _ = _arrow()
-    table = pa.Table.from_pylist(records, schema=pa.schema(list(MOBILE_SCHEMA.items())))
-    with duckdb.connect(
-        config={
-            "memory_limit": "256MB",
-            "threads": "2",
-            "max_temp_directory_size": "0B",
-            "enable_external_access": "false",
-        }
-    ) as connection:
-        connection.register("current_samples", table)
-        return [
-            {"metric_type": metric, "sample_count": count, "value_sum": total}
-            for metric, count, total in connection.execute(
-                "SELECT metric_type, count(*), sum(coalesce(value, 0)) "
-                "FROM current_samples GROUP BY metric_type ORDER BY metric_type"
-            ).fetchall()
-        ]
+    return domain_rows(records)
 
 
 class MobileCatalog(Protocol):
@@ -199,22 +187,52 @@ class MobilePipeline:
         def build() -> tuple[list[dict[str, Any]], dict[str, int]]:
             current: dict[str, dict[str, Any]] = {}
             tombstones: set[str] = set()
-            deleted = 0
+            deleted = duplicate = received = late = tombstone_events = suppressed = 0
+            watermarks: dict[str, int] = {}
             for manifest in silver:
                 obj = next(
                     item for item in manifest["objects"] if item["bucket"] == "silver"
                 )
                 self.guard()
+                prior_watermarks = watermarks.copy()
                 for row in _unpack(self.stores["gold"].get("silver", obj["key"])):
+                    received += 1
                     if row["operation"] == "delete":
+                        tombstone_events += 1
                         tombstones.add(row["target_logical_id"])
                         deleted += int(
                             current.pop(row["target_logical_id"], None) is not None
                         )
-                    elif row["logical_id"] not in tombstones:
+                    elif row["logical_id"] in tombstones:
+                        suppressed += 1
+                    else:
+                        observed = int(
+                            datetime.fromisoformat(row["end_time"]).timestamp()
+                        )
+                        metric = row["metric_type"]
+                        late += int(observed < prior_watermarks.get(metric, observed))
+                        watermarks[metric] = max(
+                            observed, watermarks.get(metric, observed)
+                        )
+                        duplicate += int(row["logical_id"] in current)
                         current[row["logical_id"]] = row
+            if (
+                received
+                != len(current) + deleted + duplicate + tombstone_events + suppressed
+            ):
+                raise ValueError("Mobile records could not be reconciled.")
             output = aggregate_mobile(list(current.values()))
-            return output, {"accepted": len(current), "deleted": deleted}
+            return output, {
+                "accepted": len(current),
+                "deleted": deleted,
+                "received": received,
+                "tombstone_events": tombstone_events,
+                "suppressed": suppressed,
+                "duplicates": duplicate,
+                "late": late,
+                "source_freshness_epoch": max(watermarks.values(), default=0),
+                "interval_conflicts": sum(row["stage"] == "conflict" for row in output),
+            }
 
         return self._publish(
             dataset="mobile_health_gold",
@@ -226,6 +244,7 @@ class MobilePipeline:
             stop=stop,
             partition=f"snapshot-{stop}",
             schema=MOBILE_GOLD_SCHEMA,
+            schema_version=2,
             parents=[
                 manifest["batch"] for manifest in silver if manifest["cursor"] > start
             ],
@@ -259,6 +278,7 @@ class MobilePipeline:
         schema: dict[str, str],
         parents: list[str],
         build: Callable[[], tuple[list[dict[str, Any]], dict[str, int]]],
+        schema_version: int = 1,
     ) -> bool:
         run_id = str(uuid4())
 
@@ -287,7 +307,7 @@ class MobilePipeline:
                 cursor=stop,
                 start=start,
                 watermark=0,
-                schema_version=1,
+                schema_version=schema_version,
                 schema=schema,
                 partition=partition,
                 parents=parents,
@@ -296,6 +316,9 @@ class MobilePipeline:
             )
         except StorageUnavailable as exc:
             self.catalog.record_run(run_id, dataset, "blocked", exc.code)
+            raise
+        except SchemaDrift:
+            self.catalog.record_run(run_id, dataset, "failed", "schema_drift")
             raise
         except Exception:
             self.catalog.record_run(run_id, dataset, "failed", "pipeline_failed")

@@ -41,6 +41,8 @@ STORAGE_CODES = frozenset(
 
 def classification(code: str | None) -> str:
     return {
+        "schema_drift": "SCHEMA_DRIFT",
+        "pipeline_failed": "PIPELINE_FAILURE",
         "volume_unavailable": "STORAGE_VOLUME_MISSING",
         "mount_mismatch": "STORAGE_VOLUME_MISSING",
         "volume_identity_mismatch": "STORAGE_IDENTITY_MISMATCH",
@@ -55,6 +57,10 @@ def report(dag: LakeDag, request: UUID, observed: LakeEvidence) -> Investigation
     now = datetime.now(UTC)
     storage_failure = observed.storage in STORAGE_CODES or (
         observed.status == "blocked" and observed.failure_code in STORAGE_CODES
+    )
+    classified_failure = storage_failure or (
+        observed.status == "failed"
+        and observed.failure_code in {"schema_drift", "pipeline_failed"}
     )
     current_code = observed.storage if observed.storage in STORAGE_CODES else None
     category = classification(current_code or observed.failure_code)
@@ -72,12 +78,14 @@ def report(dag: LakeDag, request: UUID, observed: LakeEvidence) -> Investigation
         dag_id=dag,
         started_at=now,
         completed_at=now,
-        status="COMPLETED" if storage_failure else "PARTIAL",
+        status="COMPLETED" if classified_failure else "PARTIAL",
         run_id=observed.run_id,
         run_state="failed"
         if observed.status in ("blocked", "failed")
         else observed.status,
-        failed_tasks=["publication"] if observed.status == "blocked" else [],
+        failed_tasks=["publication"]
+        if observed.status in {"blocked", "failed"}
+        else [],
         evidence=[evidence],
         hypotheses=[
             Hypothesis(
@@ -86,15 +94,15 @@ def report(dag: LakeDag, request: UUID, observed: LakeEvidence) -> Investigation
                 confidence="HIGH",
             )
         ]
-        if storage_failure
+        if classified_failure
         else [],
         summary=(
-            "A storage failure was observed in readiness or publication evidence."
-            if storage_failure
+            "The catalog recorded a publication or storage failure."
+            if classified_failure
             else "Catalog evidence did not establish a failed publication."
         ),
-        root_cause=category if storage_failure else None,
-        confidence="HIGH" if storage_failure else "LOW",
+        root_cause=category if classified_failure else None,
+        confidence="HIGH" if classified_failure else "LOW",
         impact="Only committed manifests are visible to readers.",
         recommended_next_action="Review readiness and the latest committed checkpoint.",
     )

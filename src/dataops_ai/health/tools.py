@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from dataops_ai.approvals.models import RiskLevel
-from dataops_ai.db.models import HealthBatchRecord, HealthDevice
+from dataops_ai.db.models import HealthAuditEvent, HealthBatchRecord, HealthDevice
+from dataops_ai.lake.catalog import runs
 from dataops_ai.tools.base import Tool, ToolContext, ToolSpec
 
 
@@ -24,6 +25,11 @@ class HealthSyncEvidence(BaseModel):
     last_batch_accepted: datetime | None
     client_queue_state: str = "not_reported"
     raw_payload_access: bool = False
+    records_by_status: dict[str, int]
+    replay_rate: float
+    quarantined_batch_rate: float
+    mean_processing_seconds: float | None
+    publication_failures: dict[str, int]
 
 
 class HealthSyncMetadataTool(Tool[HealthSyncArguments]):
@@ -67,16 +73,64 @@ class HealthSyncMetadataTool(Tool[HealthSyncArguments]):
             ).scalar_one()
             statuses = (
                 await connection.execute(
-                    select(HealthBatchRecord.status, func.count())
+                    select(
+                        HealthBatchRecord.status,
+                        func.count(),
+                        func.sum(HealthBatchRecord.record_count),
+                    )
                     .group_by(HealthBatchRecord.status)
                     .order_by(HealthBatchRecord.status)
                 )
             ).all()
-        counts = {status: count for status, count in statuses}
+            replay_count = (
+                await connection.scalar(
+                    select(func.count())
+                    .select_from(HealthAuditEvent)
+                    .where(
+                        HealthAuditEvent.event_type == "batch_replay",
+                        HealthAuditEvent.outcome == "duplicate",
+                    )
+                )
+                or 0
+            )
+            mean_processing = await connection.scalar(
+                select(
+                    func.avg(
+                        func.extract(
+                            "epoch",
+                            HealthBatchRecord.processed_at
+                            - HealthBatchRecord.accepted_at,
+                        )
+                    )
+                ).where(HealthBatchRecord.status == "gold")
+            )
+            failures = (
+                await connection.execute(
+                    select(runs.c.code, func.count())
+                    .where(
+                        runs.c.dataset.startswith("mobile_health_", autoescape=True),
+                        runs.c.status.in_(("failed", "blocked")),
+                    )
+                    .group_by(runs.c.code)
+                )
+            ).all()
+        counts = {status: count for status, count, _ in statuses}
+        total = sum(counts.values())
         return HealthSyncEvidence(
             active_devices=active_devices,
             accepted_batches=sum(counts.values()),
             processing_status_counts=counts,
             last_device_activity=last_activity,
             last_batch_accepted=last_batch,
+            records_by_status={status: int(records) for status, _, records in statuses},
+            publication_failures={
+                code if isinstance(code, str) else "unknown": count
+                for code, count in failures
+                if isinstance(count, int)
+            },
+            replay_rate=replay_count / max(1, replay_count + total),
+            quarantined_batch_rate=counts.get("quarantined", 0) / max(1, total),
+            mean_processing_seconds=float(mean_processing)
+            if mean_processing is not None
+            else None,
         )
