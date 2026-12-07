@@ -42,3 +42,6 @@ dataops-agent-holdout-*.json
 # Xcode user settings and test results
 xcuserdata/
 *.xcresult/
+
+# Local Cloudflare R2 qualification credentials
+.env.r2

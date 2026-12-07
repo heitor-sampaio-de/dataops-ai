@@ -1,5 +1,6 @@
 """Host-side storage guard shared by lake workers and readiness."""
 
+import os
 from collections.abc import Callable
 
 from dataops_ai.config.settings import Settings
@@ -7,6 +8,22 @@ from dataops_ai.lake.preflight import StorageUnavailable, preflight
 
 
 def require_storage(settings: Settings) -> None:
+    provider = os.environ.get("DATAOPS_LAKE_BACKEND", "rustfs")
+    if provider == "r2":
+        from dataops_ai.lake.r2 import qualification_state
+        from dataops_ai.resilience import StateUnavailable, read_state
+
+        try:
+            state = read_state(qualification_state(settings))
+        except StateUnavailable:
+            raise StorageUnavailable("R2_CIRCUIT_OPEN", "r2") from None
+        if state.maintenance or state.circuit not in ("HEALTHY", "SUSPECT"):
+            raise StorageUnavailable("R2_CIRCUIT_OPEN", "r2")
+        if state.circuit == "SUSPECT":
+            raise StorageUnavailable("R2_UNAVAILABLE", "r2")
+        return
+    if provider != "rustfs":
+        raise StorageUnavailable("storage_configuration_invalid", "external")
     if settings.lake_volume_uuid is None:
         raise StorageUnavailable("volume_identity_unconfigured", "external")
     preflight(settings.lake_volume_uuid, settings.lake_mount)

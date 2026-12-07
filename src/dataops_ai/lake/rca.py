@@ -24,6 +24,10 @@ STORAGE_CODES = frozenset(
         "storage_path_unavailable",
         "filesystem_unavailable",
         "capacity_critical",
+        "R2_UNAVAILABLE",
+        "R2_CIRCUIT_OPEN",
+        "R2_ACCESS_DENIED",
+        "R2_OBJECT_UNAVAILABLE",
     }
 )
 

@@ -48,5 +48,5 @@ strict = true
 exclude = ["^\\.venv/"]
 
 [[tool.mypy.overrides]]
-module = ["boto3", "botocore.*", "duckdb", "pyarrow", "pyarrow.*"]
+module = ["boto3", "boto3.*", "botocore.*", "duckdb", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
