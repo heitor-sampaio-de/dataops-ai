@@ -2,22 +2,45 @@
 
 import os
 import stat
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
 from dataops_ai.lake.disposable import DisposableServiceError, launch
+from dataops_ai.lake.operations import bounded_probe, require_volume
 from dataops_ai.lake.preflight import (
     StorageUnavailable,
-    preflight,
     validate_directory,
 )
+from dataops_ai.resilience import read_state
 
 IMAGE = "sha256:2cd4a76afc25aa48d94ee9c9950a05ac1c3357d0a5cf94acb9bb60ab1a098b3f"
 CONTAINER = "dataops-rustfs-synthetic"
 
 
-def start_storage(volume_uuid: UUID, mount: Path, runtime_dir: Path) -> None:
-    preflight(volume_uuid, mount)
+def recovery_launch_permitted(recovery_attempt: datetime) -> None:
+    state = read_state()
+    if (
+        state.maintenance
+        or state.circuit != "RECOVERING"
+        or not state.history
+        or state.history[-1].timestamp != recovery_attempt
+    ):
+        raise StorageUnavailable("STORAGE_CIRCUIT_OPEN", "rustfs")
+
+
+def start_storage(
+    volume_uuid: UUID,
+    mount: Path,
+    runtime_dir: Path,
+    *,
+    recovery_attempt: datetime | None = None,
+) -> None:
+    if recovery_attempt is None:
+        require_volume(volume_uuid, mount)
+    else:
+        recovery_launch_permitted(recovery_attempt)
+        bounded_probe(volume_uuid, mount)
     base = mount / "dataops-ai"
     device = base.stat().st_dev
     if not runtime_dir.is_relative_to(base) or "," in str(runtime_dir):
@@ -73,6 +96,8 @@ def start_storage(volume_uuid: UUID, mount: Path, runtime_dir: Path) -> None:
             raise StorageUnavailable("storage_credentials_invalid", "rustfs")
     except (OSError, ValueError):
         raise StorageUnavailable("storage_configuration_invalid", "rustfs") from None
+    if recovery_attempt is not None:
+        recovery_launch_permitted(recovery_attempt)
     try:
         launch(
             [

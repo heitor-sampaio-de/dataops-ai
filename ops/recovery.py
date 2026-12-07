@@ -25,6 +25,7 @@ from dataops_ai.lake.preflight import (
     preflight,
     validate_directory,
 )
+from dataops_ai.resilience import recovery_allowed
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
@@ -155,7 +156,7 @@ def stages(args: argparse.Namespace, config: Settings) -> list[Stage]:
     auth = {"Authorization": "Bearer " + config.api_token.get_secret_value()}
 
     def start_once(key: str, *argv: str) -> bool:
-        if args.check_only or key in requested:
+        if args.check_only or key in requested or not recovery_allowed():
             return False
         requested.add(key)
         if command(*argv, timeout=10).returncode:
@@ -211,7 +212,7 @@ def stages(args: argparse.Namespace, config: Settings) -> list[Stage]:
     def api() -> bool:
         if listener("8000"):
             return True
-        if args.check_only or "api" in requested:
+        if args.check_only or "api" in requested or not recovery_allowed():
             return False
         definition = Path.home() / "Library/LaunchAgents" / f"{API_LABEL}.plist"
         info = definition.lstat()
@@ -246,13 +247,12 @@ def stages(args: argparse.Namespace, config: Settings) -> list[Stage]:
 
     return [
         Stage("session", lambda: session(args.user), 1),
-        Stage("storage", lambda: storage(args.volume_uuid), 1),
         Stage("docker", docker, 10),
         Stage("bindings", bindings, 1),
         Stage("postgres", postgres),
+        Stage("api", api),
         Stage("airflow", airflow, 10),
         Stage("ollama", ollama),
-        Stage("api", api),
         Stage("readiness", lambda: ready("http://127.0.0.1:8000")),
         Stage("security", security, 2),
         Stage("tailnet", lambda: ready(args.tailnet.rstrip("/"))),
@@ -336,6 +336,9 @@ def main() -> int:
             print(line, flush=True)
 
         audit("started")
+        if not recovery_allowed():
+            audit("blocked", stage="maintenance", code="operator_hold")
+            return 1
         config = Settings()
         if config.api_host != "127.0.0.1" or config.api_port != 8000:
             audit("degraded", code="unexpected_api_binding")

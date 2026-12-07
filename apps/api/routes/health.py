@@ -1,7 +1,7 @@
 import asyncio
 from typing import Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
@@ -9,6 +9,7 @@ from apps.api.dependencies.runtime import Runtime, RuntimeDependency
 from dataops_ai.db.session import database_readiness
 from dataops_ai.lake.operations import require_storage
 from dataops_ai.lake.preflight import StorageUnavailable
+from dataops_ai.resilience import diagnostic
 
 router = APIRouter()
 
@@ -16,6 +17,47 @@ router = APIRouter()
 class Readiness(BaseModel):
     status: Literal["ok", "degraded"]
     dependencies: dict[str, str]
+
+
+@router.get("/v1/resilience")
+async def resilience(runtime: RuntimeDependency) -> dict[str, str | bool]:
+    if not runtime.settings.api_auth_enabled:
+        raise HTTPException(status_code=404)
+    return await asyncio.to_thread(diagnostic)
+
+
+@router.get("/v1/readiness/storage")
+async def storage_ready(response: Response, runtime: RuntimeDependency) -> Readiness:
+    if not runtime.settings.api_auth_enabled:
+        raise HTTPException(status_code=404)
+    status = await storage_status(runtime)
+    if status not in ("ok", "disabled"):
+        response.status_code = 503
+    return Readiness(
+        status="ok" if response.status_code != 503 else "degraded",
+        dependencies={"lake_storage": status},
+    )
+
+
+async def storage_status(runtime: Runtime) -> str:
+    if not runtime.settings.lake_enabled:
+        return "disabled"
+    try:
+        await asyncio.to_thread(require_storage, runtime.settings)
+    except StorageUnavailable as exc:
+        return exc.code
+    return "ok"
+
+
+@router.get("/v1/readiness/core")
+async def core_ready(response: Response, runtime: RuntimeDependency) -> Readiness:
+    database = await database_readiness(runtime.database)
+    if database != "ok":
+        response.status_code = 503
+    return Readiness(
+        status="ok" if database == "ok" else "degraded",
+        dependencies={"database": database},
+    )
 
 
 @router.get("/health")
@@ -35,12 +77,7 @@ async def ready(response: Response, runtime: RuntimeDependency) -> Readiness:
     database, provider = await probe_dependencies(runtime)
     dependencies = {"database": database, runtime.settings.llm_provider: provider}
     if runtime.settings.lake_enabled:
-        try:
-            await asyncio.to_thread(require_storage, runtime.settings)
-        except StorageUnavailable as exc:
-            dependencies["lake_storage"] = exc.code
-        else:
-            dependencies["lake_storage"] = "ok"
+        dependencies["lake_storage"] = await storage_status(runtime)
     status: Literal["ok", "degraded"] = (
         "ok" if all(value == "ok" for value in dependencies.values()) else "degraded"
     )

@@ -26,10 +26,10 @@ def test_storage_failure_memory_fingerprints_run_without_sensitive_payload() -> 
         failure_code="volume_unavailable",
     )
     result = report("personal_health_ingestion", uuid4(), observed)
-    assert result.root_cause == "STORAGE_UNAVAILABLE"
+    assert result.root_cause == "STORAGE_VOLUME_MISSING"
     grouped = fingerprints(result, "synthetic")
     assert len(grouped) == 1
-    assert grouped[0].category == "STORAGE_UNAVAILABLE"
+    assert grouped[0].category == "STORAGE_VOLUME_MISSING"
     retried = report("personal_health_ingestion", uuid4(), observed)
     assert fingerprints(retried, "synthetic") == grouped
     observed.status = "published"

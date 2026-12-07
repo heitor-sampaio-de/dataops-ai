@@ -57,7 +57,8 @@ def test_directory_guard_does_not_create_a_replacement(tmp_path: Path) -> None:
 
 def test_directory_guard_rejects_unsafe_paths(tmp_path: Path) -> None:
     path = tmp_path / "objects"
-    path.mkdir(mode=0o755)
+    path.mkdir()
+    path.chmod(0o755)
     device = tmp_path.stat().st_dev
     with pytest.raises(lake.StorageUnavailable, match="storage_permissions_invalid"):
         lake.validate_directory(path, device)

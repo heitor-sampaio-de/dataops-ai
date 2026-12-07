@@ -1,7 +1,10 @@
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
+from pydantic import SecretStr
 
 from dataops_ai.health.contracts import HealthBatch
 from dataops_ai.lake.mobile import MobilePipeline, logical_id, rows
@@ -161,3 +164,33 @@ def test_mobile_pipeline_is_idempotent() -> None:
     assert pipeline.publish_bronze(quantity(), 0)
     assert not pipeline.publish_bronze(quantity(), 0)
     assert len(catalog.published("mobile_health_bronze")) == 1
+
+
+@pytest.mark.parametrize("stage", ["bronze", "silver", "gold", "quality"])
+def test_mobile_worker_checks_circuit_before_s3_or_database(
+    monkeypatch: pytest.MonkeyPatch, stage: str, tmp_path: Path
+) -> None:
+    from dataops_ai.config.settings import Settings
+    from dataops_ai.lake import mobile_worker
+    from dataops_ai.lake.preflight import StorageUnavailable
+    from dataops_ai.resilience import transition
+
+    monkeypatch.setenv(
+        "DATAOPS_RESILIENCE_STATE_DIR", str(tmp_path.resolve() / "state")
+    )
+    transition("fault", "storage_incident", failure_code="STORAGE_IO_FAILURE")
+    settings = Settings(
+        api_auth_enabled=True,
+        api_token=SecretStr("0123456789abcdef" * 4),
+        lake_enabled=True,
+        lake_volume_uuid=UUID(int=1),
+        health_ingestion_enabled=True,
+        health_credential_pepper=SecretStr("abcdef0123456789" * 4),
+    )
+    monkeypatch.setattr(mobile_worker, "Settings", lambda: settings)
+    monkeypatch.setattr(mobile_worker, "_store", lambda _: pytest.fail("Opened S3"))
+    monkeypatch.setattr(
+        mobile_worker, "create_engine", lambda _: pytest.fail("Opened DB")
+    )
+    with pytest.raises(StorageUnavailable, match="STORAGE_CIRCUIT_OPEN"):
+        mobile_worker.run_mobile(stage)

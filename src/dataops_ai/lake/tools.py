@@ -65,7 +65,9 @@ class LakeMetadataTool(Tool[LakeArguments]):
         self, context: ToolContext, arguments: LakeArguments
     ) -> LakeEvidence:
         try:
-            await asyncio.to_thread(require_storage, self.settings)
+            await asyncio.to_thread(
+                require_storage, self.settings, record_failure=False
+            )
         except StorageUnavailable as exc:
             storage = exc.code
         else:

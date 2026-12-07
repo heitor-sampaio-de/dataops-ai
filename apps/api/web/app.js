@@ -79,11 +79,23 @@ async function action(work) {
   }
 }
 
+async function loadStatus() {
+  const status = await api("/v1/status");
+  try {
+    const resilience = await api("/v1/resilience");
+    status.storage_circuit = resilience.circuit;
+  } catch (error) {
+    if (error.status !== 404) throw error;
+  }
+  return status;
+}
+
 function renderStatus(status) {
   const labels = {
     api: "DataOps API", database: "PostgreSQL", llm: "LLM provider",
     model: "Model", hostname: "Host", architecture: "Architecture",
   };
+  if (status.storage_circuit) labels.storage_circuit = "Storage circuit";
   get("status-values").replaceChildren(...Object.entries(labels).map(([key, label]) => {
     const row = element("div");
     row.append(element("dt", label), element("dd", status[key] ?? "Unconfigured"));
@@ -149,7 +161,7 @@ async function loadSessions() {
 async function unlock() {
   const epoch = state.epoch;
   const mode = await api("/v1/auth/session");
-  const [status, tools] = await Promise.all([api("/v1/status"), api("/v1/tools")]);
+  const [status, tools] = await Promise.all([loadStatus(), api("/v1/tools")]);
   if (epoch !== state.epoch) return;
   renderStatus(status);
   renderTools(tools);
@@ -183,7 +195,7 @@ get("new").addEventListener("click", () => action(async () => {
   await loadSessions();
   get("prompt").focus();
 }));
-get("refresh").addEventListener("click", () => action(async () => renderStatus(await api("/v1/status"))));
+get("refresh").addEventListener("click", () => action(async () => renderStatus(await loadStatus())));
 async function loadPlayground() {
   const list = get("playground-pipelines");
   const detail = get("playground-run");

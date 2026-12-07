@@ -105,3 +105,59 @@ def test_persistent_api_recovery_uses_existing_job(
     assert stage.check() is False
     assert stage.check() is False
     assert [args[1] for args in calls] == ["print", "kickstart"]
+
+
+def test_maintenance_hold_survives_new_process_and_suppresses_launchers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import sys
+
+    from ops import api_service
+
+    directory = tmp_path.resolve() / "state"
+    monkeypatch.setenv("DATAOPS_RESILIENCE_STATE_DIR", str(directory))
+    command = [sys.executable, "-m", "ops.maintenance"]
+
+    def operator(*args: str) -> dict[str, object]:
+        result = subprocess.run(
+            [*command, *args], capture_output=True, text=True, check=True, timeout=5
+        )
+        state: dict[str, object] = json.loads(result.stdout)
+        return state
+
+    operator("enable", "--reason", "planned_maintenance")
+    assert operator("status")["maintenance"]
+    config = recovery.stages(
+        Namespace(check_only=False, volume_uuid=UUID(int=0), user="test", tailnet=""),
+        Settings(),
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def docker(*args: str, timeout: float = 5) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 1, "", "")
+
+    monkeypatch.setattr(recovery, "command", docker)
+    monkeypatch.setattr(recovery, "listener", lambda _: False)
+    assert not next(stage for stage in config if stage.name == "docker").check()
+    assert calls == [("docker", "info", "--format", "{{.ServerVersion}}")]
+    assert not next(stage for stage in config if stage.name == "api").check()
+
+    env = tmp_path / ".env"
+    env.write_text("")
+    env.chmod(0o600)
+    monkeypatch.setattr(api_service, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["api_service", "--user", "operator", "--volume-uuid", str(UUID(int=0))],
+    )
+    monkeypatch.setattr(
+        "ops.api_service.os.execv", lambda *_: pytest.fail("API started")
+    )
+    assert api_service.main() == 1
+    operator("disable", "--reason", "planned_maintenance")
+    disabled = operator("status")
+    assert not disabled["maintenance"] and disabled["recovery_hold"]
+    assert api_service.main() == 1
