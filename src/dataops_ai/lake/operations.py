@@ -99,6 +99,24 @@ def worker_slot() -> Iterator[None]:
 
 
 def require_storage(settings: Settings, *, record_failure: bool = True) -> None:
+    backend = os.environ.get("DATAOPS_LAKE_BACKEND", "rustfs")
+    if backend == "r2":
+        from dataops_ai.lake.r2 import configured_store, qualification_state
+
+        if record_failure:
+            configured_store(settings).guard()
+        else:
+            try:
+                state = read_state(qualification_state(settings))
+            except StateUnavailable:
+                raise StorageUnavailable("R2_CIRCUIT_OPEN", "r2") from None
+            if state.maintenance or state.circuit not in ("HEALTHY", "SUSPECT"):
+                raise StorageUnavailable("R2_CIRCUIT_OPEN", "r2")
+            if state.circuit == "SUSPECT":
+                raise StorageUnavailable("R2_UNAVAILABLE", "r2")
+        return
+    if backend != "rustfs" or settings.db_name == "dataops_r2_qualification":
+        raise StorageUnavailable("storage_configuration_invalid", "external")
     if settings.lake_volume_uuid is None:
         raise StorageUnavailable("volume_identity_unconfigured", "external")
     require_volume(

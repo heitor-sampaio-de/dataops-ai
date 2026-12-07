@@ -70,8 +70,31 @@ selected RustFS backend and its qualification. See the
 [synthetic execution procedure](adr/phase-6-synthetic-pipeline.md) for
 migration, acceptance results and opt-in test coverage.
 
+## Phase 6.6-C — Cloudflare R2 candidate storage
+
+- Isolated synthetic qualification: **PASS**. Worker selection is explicit.
+- R2 is the candidate primary backend. RustFS remains the current default and
+  is retained as the secondary local backend.
+- Production deployment and real ingestion remain out of scope. Credential
+  rotation is mandatory before production.
+- See the [Cloudflare R2 ADR](adr/0004-phase-6.6-c-cloudflare-r2.md) for
+  qualification procedures, access limits and rollback.
+
 ## Phase 6.6 mobile health collector
 
 The native SwiftUI application, synthetic provider, durable queue, device API,
 typed mobile lake adapter, and isolated migration are described in
 [Mobile health](mobile-health.md). Real HealthKit collection is fail-closed.
+
+## Phase 6.6-R and combined qualification
+
+The resilience source checkpoint is published on the dedicated
+`codex/phase-6.6-r-checkpoint` branch. Cold-boot qualification remains pending. Independent encrypted
+disaster recovery is **BLOCKED** pending provisioning of a separate encrypted
+destination and a full PostgreSQL and object restore drill. Operational
+readiness is **NOT_READY**.
+
+Mobile, resilience, and R2 passed scoped synthetic qualification in isolation
+through 100,000 mobile records. The
+[combined qualification ADR](adr/0005-phase-6.6-integrated-qualification.md)
+records provider boundaries, the synthetic procedure, and remaining gates.

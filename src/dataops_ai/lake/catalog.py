@@ -75,8 +75,16 @@ class SchemaDrift(ValueError):
 
 
 class Catalog:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        *,
+        storage_provider: str = "rustfs",
+        storage_namespace: str | None = None,
+    ) -> None:
         self.engine = engine
+        self.storage_provider = storage_provider
+        self.storage_namespace = storage_namespace
 
     def publish(
         self,
@@ -145,7 +153,14 @@ class Catalog:
                     schema_version=schema_version,
                     partition=partition,
                     parents=parents,
-                    objects=objects,
+                    objects=[
+                        {
+                            **item,
+                            "storage_provider": self.storage_provider,
+                            "storage_namespace": self.storage_namespace,
+                        }
+                        for item in objects
+                    ],
                     quality=quality,
                     published_at=now,
                 )
@@ -166,7 +181,7 @@ class Catalog:
 
     def published(self, dataset: str) -> list[dict[str, Any]]:
         with self.engine.connect() as conn:
-            return [
+            published = [
                 dict(row)
                 for row in conn.execute(
                     select(manifests)
@@ -174,6 +189,17 @@ class Catalog:
                     .order_by(manifests.c.cursor)
                 ).mappings()
             ]
+
+        for manifest in published:
+            for obj in manifest["objects"]:
+                if (
+                    obj.get("storage_provider", "rustfs") != self.storage_provider
+                    or obj.get("storage_namespace") != self.storage_namespace
+                ):
+                    raise ValueError(
+                        "Manifest storage provider or namespace does not match."
+                    )
+        return published
 
     def record_run(
         self, run_id: str, dataset: str, status: str, code: str | None

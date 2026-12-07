@@ -15,7 +15,9 @@ Reason = Literal["storage_incident", "planned_maintenance", "recovery_validation
 HISTORY_LIMIT = 100
 TRANSIENT_LIMIT = 3
 TRANSIENT_WINDOW = timedelta(seconds=60)
-TRANSIENT_CODES = frozenset({"storage_probe_timeout", "RUSTFS_UNAVAILABLE"})
+TRANSIENT_CODES = frozenset(
+    {"storage_probe_timeout", "RUSTFS_UNAVAILABLE", "R2_UNAVAILABLE"}
+)
 
 
 class Transition(BaseModel, extra="forbid"):
@@ -232,9 +234,9 @@ def recovery_allowed() -> bool:
     return not state.maintenance and not state.recovery_hold
 
 
-def diagnostic() -> dict[str, str | bool]:
+def diagnostic(directory: Path | None = None) -> dict[str, str | bool]:
     try:
-        state = read_state()
+        state = read_state(directory)
     except StateUnavailable:
         return {"maintenance": True, "circuit": "MAINTENANCE"}
     return {

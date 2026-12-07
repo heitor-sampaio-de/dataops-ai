@@ -1,4 +1,5 @@
 import asyncio
+import os
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
@@ -9,6 +10,7 @@ from apps.api.dependencies.runtime import Runtime, RuntimeDependency
 from dataops_ai.db.session import database_readiness
 from dataops_ai.lake.operations import require_storage
 from dataops_ai.lake.preflight import StorageUnavailable
+from dataops_ai.lake.r2 import qualification_state
 from dataops_ai.resilience import diagnostic
 
 router = APIRouter()
@@ -23,7 +25,30 @@ class Readiness(BaseModel):
 async def resilience(runtime: RuntimeDependency) -> dict[str, str | bool]:
     if not runtime.settings.api_auth_enabled:
         raise HTTPException(status_code=404)
-    return await asyncio.to_thread(diagnostic)
+    return await asyncio.to_thread(resilience_diagnostics, runtime)
+
+
+def resilience_diagnostics(runtime: Runtime) -> dict[str, str | bool]:
+    installed = diagnostic()
+    if (
+        not runtime.settings.lake_enabled
+        or os.environ.get("DATAOPS_LAKE_BACKEND") != "r2"
+    ):
+        return installed
+    try:
+        state_dir = qualification_state(runtime.settings)
+    except StorageUnavailable as exc:
+        return {
+            **installed,
+            "storage_provider": "r2",
+            "circuit": "MAINTENANCE" if exc.code == "MAINTENANCE_ACTIVE" else "OPEN",
+            "failure_code": exc.code,
+        }
+    return {
+        **diagnostic(state_dir),
+        "model_store": installed.get("model_store", "primary"),
+        "storage_provider": "r2",
+    }
 
 
 @router.get("/v1/readiness/storage")
