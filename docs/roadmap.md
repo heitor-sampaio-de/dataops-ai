@@ -146,3 +146,9 @@ reconciliation passed at 1,000, 10,000 and 100,000 records. A separate timed
 exercise recovered confirmed Incident Memory history and measured RPO and RTO.
 See [the recovery runbook and measured evidence](phase-6.7-b2-full-disaster-recovery.md).
 Operational readiness remains NOT_READY.
+
+## Phase 6.7-B.2.5 — Operational qualification
+
+The isolated candidate integrates the approved backend and mobile checkpoints.
+See the [operational qualification runbook](phase-6.7-b25-operational-qualification.md)
+for open gates and the physical iPhone handoff. Operational readiness is NOT_READY.

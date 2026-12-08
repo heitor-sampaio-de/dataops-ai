@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import create_engine, update
 
+from apps.api.dependencies.limits import Window
 from apps.api.main import create_app
+from apps.api.routes import health_ingestion
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.models import HealthDevice
 from dataops_ai.health.contracts import HealthBatch, payload_sha256
@@ -30,6 +32,16 @@ pytestmark = [
         reason="Requires a migrated disposable PostgreSQL database",
     ),
 ]
+
+
+@pytest.fixture(autouse=True)
+def isolated_enrollment_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    configured = health_ingestion.enrollment_attempts
+    monkeypatch.setattr(
+        health_ingestion,
+        "enrollment_attempts",
+        Window(configured.limit, configured.seconds),
+    )
 
 
 def settings() -> Settings:
