@@ -286,7 +286,7 @@ async def capabilities(
     device: DeviceDependency, runtime: RuntimeDependency
 ) -> dict[str, object]:
     return {
-        "schema_versions": ["1.0"],
+        "schema_versions": ["1.0", "1.1"],
         "max_batch_records": runtime.settings.health_batch_max_records,
         "synthetic_only": True,
         "real_healthkit_enabled": False,

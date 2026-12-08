@@ -3,7 +3,7 @@ import Foundation
 struct AppConfiguration: Sendable, Equatable {
   static let defaultBackend = URL(string: "https://localhost:8443/")!
   static let realHealthCollectionEnabled = false
-  static let schemaVersion = "1.0"
+  static let schemaVersion = "1.1"
   static let maxBatchRecords = 250
   static let maxQueueRecords = 50_000
 

@@ -62,7 +62,8 @@ actor SyncEngine {
         let anchor = try await queue.anchor(scope: "synthetic-v1")
         let collection = try await provider.collect(after: anchor)
         let batch = CanonicalBatch(
-          schemaVersion: "1.0", batchID: UUID().uuidString.lowercased(), deviceID: deviceID,
+          schemaVersion: AppConfiguration.schemaVersion, batchID: UUID().uuidString.lowercased(),
+          deviceID: deviceID,
           dataset: "personal_health", synthetic: true, createdAt: Date(),
           records: collection.records)
         do {

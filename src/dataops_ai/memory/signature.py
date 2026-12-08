@@ -46,19 +46,20 @@ def fingerprints(report: InvestigationResult, environment: str) -> list[Fingerpr
         for item in report.evidence:
             if item.tool != "lake_dataset_metadata" or item.reliability != "DIRECT":
                 continue
-            from dataops_ai.lake.rca import STORAGE_CODES
+            from dataops_ai.lake.rca import STORAGE_CODES, classification
             from dataops_ai.lake.tools import LakeEvidence
 
             try:
                 evidence = LakeEvidence.model_validate_json(item.summary)
             except ValueError:
                 continue
-            if (
-                evidence.run_id == report.run_id
-                and evidence.status == "blocked"
+            if evidence.run_id == report.run_id and (
+                evidence.status == "blocked"
                 and evidence.failure_code in STORAGE_CODES
+                or evidence.status == "failed"
+                and evidence.failure_code in {"schema_drift", "pipeline_failed"}
             ):
-                category = "STORAGE_UNAVAILABLE"
+                category = classification(evidence.failure_code)
                 scope = (environment, SOURCE, report.dag_id, "publication")
                 signature = f"{category}:{evidence.failure_code}"
                 return [

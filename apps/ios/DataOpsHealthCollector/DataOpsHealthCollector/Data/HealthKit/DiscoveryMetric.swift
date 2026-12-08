@@ -46,7 +46,7 @@ struct DiscoveryMetric: Identifiable, Sendable {
         unitLabel: "min", quantity: nil, unit: nil, sleepStage: stage)
     }
     let rate = HKUnit.count().unitDivided(by: .minute())
-    return [
+    var metrics: [Self] = [
       quantity("Heart rate", .heartRate, rate, "count/min"),
       quantity("Resting heart rate", .restingHeartRate, rate, "count/min"),
       quantity("Walking heart rate average", .walkingHeartRateAverage, rate, "count/min"),
@@ -76,6 +76,13 @@ struct DiscoveryMetric: Identifiable, Sendable {
         id: "workout", name: "Workout duration", identifier: HKWorkoutType.workoutType().identifier,
         unitLabel: "min", quantity: nil, unit: nil),
     ]
+    if #available(iOS 27.0, *) {
+      metrics.insert(
+        quantity(
+          "HRV (RMSSD)", .heartRateVariabilityRMSSD,
+          .secondUnit(with: .milli), "ms"), at: 4)
+    }
+    return metrics
   }()
 }
 

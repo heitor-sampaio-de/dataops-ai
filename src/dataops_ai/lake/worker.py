@@ -2,18 +2,28 @@
 
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from sqlalchemy import create_engine
 
 from dataops_ai.config.settings import Settings
 from dataops_ai.lake.catalog import Catalog
-from dataops_ai.lake.operations import require_storage
+from dataops_ai.lake.operations import require_storage, worker_slot
 from dataops_ai.lake.pipeline import Pipeline
+from dataops_ai.lake.r2 import bind_catalog, configured_store
 from dataops_ai.lake.storage import S3ObjectStore
 
 
 def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
+    if os.environ.get("DATAOPS_LAKE_BACKEND") == "r2":
+        with worker_slot():
+            return run_r2(stage, start, stop)
+    with worker_slot():
+        return _run(stage, start, stop)
+
+
+def _run(stage: str, start: int, stop: int) -> object:
     import boto3
     from botocore.config import Config
 
@@ -54,6 +64,7 @@ def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
                     s3={"addressing_style": "path"},
                     connect_timeout=5,
                     read_timeout=30,
+                    retries={"total_max_attempts": 1},
                 ),
             )
         )
@@ -78,5 +89,33 @@ def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
             "aggregate_rows": len(rows),
             "records": sum(r["sample_count"] for r in rows),
         }
+    finally:
+        engine.dispose()
+
+
+def run_r2(stage: str, start: int, stop: int) -> object:
+    settings = Settings()
+    store = configured_store(settings)
+    state, namespace = store.state, store.namespace
+    store.guard()
+    engine = create_engine(settings.database_url)
+    try:
+        bind_catalog(engine, namespace)
+        with TemporaryDirectory(dir=state.parent) as scratch:
+            pipeline = Pipeline(
+                Catalog(engine, storage_provider="r2", storage_namespace=namespace),
+                dict.fromkeys(
+                    ("bronze", "silver", "gold", "quarantine", "analytics"), store
+                ),
+                store.guard,
+                Path(scratch),
+            )
+            if stage == "bronze":
+                return pipeline.ingest(start, stop)
+            if stage in ("silver", "gold"):
+                return pipeline.transform(stage)
+            if stage == "quality":
+                return sum(row["sample_count"] for row in pipeline.read_gold())
+            raise ValueError("Unknown synthetic pipeline stage.")
     finally:
         engine.dispose()

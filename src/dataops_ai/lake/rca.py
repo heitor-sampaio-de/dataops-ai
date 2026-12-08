@@ -24,15 +24,46 @@ STORAGE_CODES = frozenset(
         "storage_path_unavailable",
         "filesystem_unavailable",
         "capacity_critical",
+        "R2_UNAVAILABLE",
+        "R2_CIRCUIT_OPEN",
+        "R2_ACCESS_DENIED",
+        "R2_OBJECT_UNAVAILABLE",
+        "R2_CONFIGURATION_INVALID",
+        "R2_QUALIFICATION_ONLY",
+        "STORAGE_IO_FAILURE",
+        "STORAGE_CIRCUIT_OPEN",
+        "MAINTENANCE_ACTIVE",
+        "storage_probe_timeout",
+        "RUSTFS_UNAVAILABLE",
     }
 )
 
 
+def classification(code: str | None) -> str:
+    return {
+        "schema_drift": "SCHEMA_DRIFT",
+        "pipeline_failed": "PIPELINE_FAILURE",
+        "volume_unavailable": "STORAGE_VOLUME_MISSING",
+        "mount_mismatch": "STORAGE_VOLUME_MISSING",
+        "volume_identity_mismatch": "STORAGE_IDENTITY_MISMATCH",
+        "STORAGE_IO_FAILURE": "STORAGE_IO_FAILURE",
+        "STORAGE_CIRCUIT_OPEN": "STORAGE_CIRCUIT_OPEN",
+        "MAINTENANCE_ACTIVE": "MAINTENANCE_ACTIVE",
+        "RUSTFS_UNAVAILABLE": "RUSTFS_UNAVAILABLE",
+    }.get(code or "", "STORAGE_UNAVAILABLE")
+
+
 def report(dag: LakeDag, request: UUID, observed: LakeEvidence) -> InvestigationResult:
     now = datetime.now(UTC)
-    storage_failure = (
+    storage_failure = observed.storage in STORAGE_CODES or (
         observed.status == "blocked" and observed.failure_code in STORAGE_CODES
     )
+    classified_failure = storage_failure or (
+        observed.status == "failed"
+        and observed.failure_code in {"schema_drift", "pipeline_failed"}
+    )
+    current_code = observed.storage if observed.storage in STORAGE_CODES else None
+    category = classification(current_code or observed.failure_code)
     evidence = Evidence(
         evidence_id="lake-1",
         source="postgres",
@@ -47,29 +78,31 @@ def report(dag: LakeDag, request: UUID, observed: LakeEvidence) -> Investigation
         dag_id=dag,
         started_at=now,
         completed_at=now,
-        status="COMPLETED" if storage_failure else "PARTIAL",
+        status="COMPLETED" if classified_failure else "PARTIAL",
         run_id=observed.run_id,
         run_state="failed"
         if observed.status in ("blocked", "failed")
         else observed.status,
-        failed_tasks=["publication"] if storage_failure else [],
+        failed_tasks=["publication"]
+        if observed.status in {"blocked", "failed"}
+        else [],
         evidence=[evidence],
         hypotheses=[
             Hypothesis(
-                classification="STORAGE_UNAVAILABLE",
+                classification=category,
                 evidence_ids=[evidence.evidence_id],
                 confidence="HIGH",
             )
         ]
-        if storage_failure
+        if classified_failure
         else [],
         summary=(
-            "The storage guard blocked a synthetic publication attempt."
-            if storage_failure
+            "The catalog recorded a publication or storage failure."
+            if classified_failure
             else "Catalog evidence did not establish a failed publication."
         ),
-        root_cause="STORAGE_UNAVAILABLE" if storage_failure else None,
-        confidence="HIGH" if storage_failure else "LOW",
+        root_cause=category if classified_failure else None,
+        confidence="HIGH" if classified_failure else "LOW",
         impact="Only committed manifests are visible to readers.",
         recommended_next_action="Review readiness and the latest committed checkpoint.",
     )

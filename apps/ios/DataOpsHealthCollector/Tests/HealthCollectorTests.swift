@@ -41,9 +41,24 @@ final class HealthCollectorTests: XCTestCase {
 
     XCTAssertEqual(first.records, replay.records)
     XCTAssertEqual(first.records.count, 21)
+    XCTAssertTrue(first.records.allSatisfy { $0.schemaVersion == "1.1" })
+    XCTAssertEqual(
+      Set(first.records.compactMap(\.metricType)),
+      [
+        "heart_rate", "oxygen_saturation", "sleep", "body_temperature", "steps", "hrv_rmssd",
+        "heart_rate_variability", "resting_heart_rate", "active_energy", "workout",
+      ])
+    XCTAssertEqual(Set(first.records.compactMap(\.stage)), ["awake", "core", "deep", "rem"])
     XCTAssertNotEqual(first.records.first?.recordID, next.records.first?.recordID)
     XCTAssertEqual(next.records.first?.operation, .delete)
     XCTAssertEqual(next.records.first?.deletedRecordID, first.records.first?.recordID)
+    let batch = CanonicalBatch(
+      schemaVersion: "1.1", batchID: "fixture-halo-v11",
+      deviceID: deviceID, dataset: "personal_health", synthetic: true,
+      createdAt: Date(timeIntervalSince1970: 1_796_212_800), records: first.records)
+    XCTAssertEqual(
+      try batch.checksum(),
+      "5bb85dff96f76d11463301ef2204c3d95c138bd714653b10f408d50fa5d3628d")
   }
 
   func testQueuePersistsAnchorAtomicallyAndRecoversInFlight() async throws {
@@ -54,7 +69,7 @@ final class HealthCollectorTests: XCTestCase {
     let provider = SyntheticHealthProvider(deviceID: deviceID)
     let result = try await provider.collect(after: nil)
     let batch = CanonicalBatch(
-      schemaVersion: "1.0", batchID: "queue-test", deviceID: deviceID, dataset: "personal_health",
+      schemaVersion: "1.1", batchID: "queue-test", deviceID: deviceID, dataset: "personal_health",
       synthetic: true, createdAt: Date(timeIntervalSince1970: 1_796_212_800),
       records: result.records)
 
@@ -76,7 +91,7 @@ final class HealthCollectorTests: XCTestCase {
     let queue = try QueueStore(url: url, capacity: 1)
     let result = try await SyntheticHealthProvider(deviceID: deviceID).collect(after: nil)
     let batch = CanonicalBatch(
-      schemaVersion: "1.0", batchID: "too-large", deviceID: deviceID, dataset: "personal_health",
+      schemaVersion: "1.1", batchID: "too-large", deviceID: deviceID, dataset: "personal_health",
       synthetic: true, createdAt: Date(), records: result.records)
 
     do {

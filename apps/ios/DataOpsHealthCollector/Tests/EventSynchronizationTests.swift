@@ -3,6 +3,41 @@ import XCTest
 @testable import DataOpsHealthCollector
 
 final class EventSynchronizationTests: XCTestCase {
+  func testUpgradeReplaysPersistedVersionOneBatchWithoutReencodingItsContract() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("outbox.sqlite3")
+    let record = CanonicalRecord.quantity(
+      id: "synthetic-legacy", deviceID: "test-device",
+      metric: "heart_rate", value: 72, unit: "count/min", at: Date(timeIntervalSince1970: 100))
+    let legacy = CanonicalBatch(
+      schemaVersion: "1.0", batchID: "legacy-fixture",
+      deviceID: "test-device", dataset: "personal_health", synthetic: true,
+      createdAt: Date(timeIntervalSince1970: 100), records: [record])
+    let previousQueue = try QueueStore(url: url)
+    var offset: Int64 = 21
+    let anchor = withUnsafeBytes(of: &offset) { Data($0) }
+    try await previousQueue.enqueue(legacy, anchor: anchor, scope: "synthetic-v1")
+    let queue = try QueueStore(url: url)
+    let transport = TestTransport()
+    await transport.setOnline()
+    let engine = SyncEngine(
+      provider: SyntheticHealthProvider(deviceID: "test-device"),
+      queue: queue, transport: transport, keychain: TestCredential(), deviceID: "test-device")
+
+    let retried = await engine.synchronize(.reconcile)
+    XCTAssertEqual(retried.phase, .accepted)
+    let staged = await engine.synchronize(.stageSyntheticEvent)
+    XCTAssertEqual(staged.queueDepth, 21)
+    let sent = await transport.attempts
+    XCTAssertEqual(sent, [legacy])
+    let next = try await queue.nextBatch()
+    XCTAssertEqual(next?.batch.schemaVersion, "1.1")
+    XCTAssertEqual(next?.batch.records.first?.recordID, "synthetic-00000021")
+    XCTAssertNotEqual(next?.batch.batchID, legacy.batchID)
+  }
+
   func testOfflineEventPersistsAndReconciliationReplaysSameBatch() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -38,6 +73,9 @@ final class EventSynchronizationTests: XCTestCase {
     let attempts = await transport.attempts
     XCTAssertEqual(attempts.count, 2)
     XCTAssertEqual(attempts.first, attempts.last)
+    let transmitted = try XCTUnwrap(attempts.last)
+    XCTAssertEqual(transmitted.schemaVersion, "1.1")
+    XCTAssertEqual(try attempts.first?.checksum(), try transmitted.checksum())
     let anchorAfterRetry = try await reopened.anchor(scope: "synthetic-v1")
     XCTAssertEqual(anchorAfterRetry, originalAnchor, "Retry does not collect or move the anchor.")
   }
@@ -76,13 +114,13 @@ private struct TestCredential: DeviceCredentialReading {
 }
 
 private actor TestTransport: NetworkTransporting {
-  var attempts: [String] = []
+  var attempts: [CanonicalBatch] = []
   private var online = false
 
   func setOnline() { online = true }
 
   func submit(batch: CanonicalBatch, credential: String) async throws -> BatchAcknowledgement {
-    attempts.append(batch.batchID)
+    attempts.append(batch)
     guard online else { throw URLError(.notConnectedToInternet) }
     return BatchAcknowledgement(
       batchID: batch.batchID, status: "accepted", recordCount: batch.records.count,
@@ -91,7 +129,7 @@ private actor TestTransport: NetworkTransporting {
 
   func capabilities(credential: String) async throws -> BackendCapabilities {
     BackendCapabilities(
-      schemaVersions: ["1.0"], maxBatchRecords: 250, syntheticOnly: true,
+      schemaVersions: ["1.0", "1.1"], maxBatchRecords: 250, syntheticOnly: true,
       realHealthkitEnabled: false, operations: ["upsert", "delete"])
   }
 }

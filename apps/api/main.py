@@ -30,6 +30,7 @@ from dataops_ai.agents.baseline_planner import BaselinePlanner
 from dataops_ai.agents.dataops_agent import DataOpsAgent
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.session import create_engine
+from dataops_ai.health.analytics import MobileAnalyticsTool
 from dataops_ai.health.tools import HealthSyncMetadataTool
 from dataops_ai.lake.tools import LakeMetadataTool
 from dataops_ai.llm.base import LLMConfigurationError
@@ -72,6 +73,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tools.register(LakeMetadataTool(config, database))
         if config.health_ingestion_enabled:
             tools.register(HealthSyncMetadataTool(database))
+            if config.lake_enabled and config.health_synthetic_only:
+                tools.register(MobileAnalyticsTool(config))
         try:
             async with httpx.AsyncClient(
                 base_url=str(config.ollama_url),
@@ -138,7 +141,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 )
                 denied = None if preflight else security.authorize(request, config)
                 chat_request = request.method == "POST" and (
-                    path.rstrip("/") in {"/v1/agent/chat", "/v1/investigations"}
+                    path.rstrip("/")
+                    in {"/v1/agent/chat", "/v1/agent/analytics", "/v1/investigations"}
                     or fullmatch(r"/v1/chat/sessions/[^/]+/messages/?", path)
                     is not None
                 )

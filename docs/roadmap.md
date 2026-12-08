@@ -2,9 +2,9 @@
 
 ## Phase authorization
 
-**Phase 6.7-A is authorized for local, read-only iPhone discovery and synthetic
-qualification.** Phase 6.7-B and real personal-data ingestion require separate
-authorization.
+**Phase 6.7-A local, read-only discovery and Phase 6.7-B.1 synthetic mobile
+integration are authorized.** Phase 6.7-B.2 and real personal-data ingestion
+require separate authorization.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -37,7 +37,8 @@ authorization.
   classification, incremental extraction for the other types, and live
   deletion handling remain pending. See the
   [Discovery implementation and evidence](phase-6.7-a-healthkit-discovery.md).
-- Phase 6.7-B — **NOT_AUTHORIZED**. See [Next recommended steps](#next-recommended-steps).
+- Phase 6.7-B.1 — [synthetic mobile/backend integration](phase-6.7-b1-mobile-integration.md).
+- Phase 6.7-B.2 — **NOT_STARTED**.
 
 ## Planned phases
 
@@ -75,21 +76,41 @@ selected RustFS backend and its qualification. See the
 [synthetic execution procedure](adr/phase-6-synthetic-pipeline.md) for
 migration, acceptance results and opt-in test coverage.
 
+## Phase 6.6-C — Cloudflare R2 candidate storage
+
+- Isolated synthetic qualification: **PASS**. Worker selection is explicit.
+- R2 is the candidate primary backend. RustFS remains the current default and
+  is retained as the secondary local backend.
+- Production deployment and real ingestion remain out of scope. Credential
+  rotation is mandatory before production.
+- See the [Cloudflare R2 ADR](adr/0004-phase-6.6-c-cloudflare-r2.md) for
+  qualification procedures, access limits and rollback.
+
 ## Phase 6.6 mobile health collector
 
 The native SwiftUI application, synthetic provider, durable queue, device API,
 typed mobile lake adapter, and isolated migration are described in
 [Mobile health](mobile-health.md). Real HealthKit collection is fail-closed.
 
-## Next recommended steps
+## Phase 6.6-R and combined qualification
 
-### Proposed Phase 6.7-B
+The resilience source checkpoint is published on the dedicated
+`codex/phase-6.6-r-checkpoint` branch. Cold-boot qualification remains pending. Independent encrypted
+disaster recovery is **BLOCKED** pending provisioning of a separate encrypted
+destination and a full PostgreSQL and object restore drill. Operational
+readiness is **NOT_READY**.
 
-Seek separate approval for device-to-backend synthetic qualification. Reuse the
-existing authenticated private FastAPI endpoint over Tailscale and the versioned
-canonical ingestion contract. Qualify identical synthetic replays against each
-approved backend while keeping object storage credentials and negotiation on the
-server. Compare idempotency, deletion propagation, catalog checksums and queue
-recovery after interruption. Leave native background upload deferred until its
-delivery and cancellation behavior can be verified on a physical device. Real
-health-data transmission needs separate authorization.
+Mobile, resilience, and R2 passed scoped synthetic qualification in isolation
+through 100,000 mobile records. The
+[combined qualification ADR](adr/0005-phase-6.6-integrated-qualification.md)
+records provider boundaries, the synthetic procedure, and remaining gates.
+
+## Phase 6.7-B.1 — Synthetic HALO backend
+
+Scoped backend qualification passed on disposable PostgreSQL, isolated
+Airflow, private R2 and disposable RustFS. See the
+[HALO backend qualification](phase-6.7-b1-halo-backend.md) for contracts,
+aggregation rules, benchmark results and rollback boundaries.
+
+Operational readiness remains **NOT_READY**. Independent encrypted disaster
+recovery remains **BLOCKED**. Phase 6.7-B.2 is **NOT_STARTED**.

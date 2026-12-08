@@ -19,6 +19,7 @@ from dataops_ai.lake.preflight import StorageUnavailable
 PEPPER = token_hex(32)
 OPERATOR = {"Authorization": f"Bearer {token_hex(32)}"}
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "health" / "quantity_v1.json"
+HALO_FIXTURE = FIXTURE.with_name("halo_v11.json")
 
 pytestmark = [
     pytest.mark.postgres,
@@ -57,14 +58,47 @@ def enroll(client: TestClient, name: str) -> tuple[str, str]:
     return response.json()["device_id"], response.json()["device_token"]
 
 
-def batch(device_id: str, batch_id: str = "postgres-batch-001") -> HealthBatch:
-    with FIXTURE.open(encoding="utf-8") as source:
+def batch(
+    device_id: str, batch_id: str = "postgres-batch-001", fixture: Path = FIXTURE
+) -> HealthBatch:
+    with fixture.open(encoding="utf-8") as source:
         payload = json.load(source)
     payload["batch_id"] = batch_id
     payload["device_id"] = device_id
     for record in payload["records"]:
         record["device_id"] = device_id
     return HealthBatch.model_validate(payload)
+
+
+def test_mobile_halo_fixture_capabilities_and_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    contract = HealthBatch.model_validate_json(HALO_FIXTURE.read_text(encoding="utf-8"))
+    assert payload_sha256(contract) == (
+        "5bb85dff96f76d11463301ef2204c3d95c138bd714653b10f408d50fa5d3628d"
+    )
+    monkeypatch.setattr("dataops_ai.health.service.require_storage", lambda _: None)
+    with TestClient(create_app(settings()), base_url="http://127.0.0.1") as client:
+        device_id, token = enroll(client, "Synthetic mobile HALO fixture")
+        body = batch(device_id, contract.batch_id, HALO_FIXTURE)
+        auth = {"Authorization": f"Bearer {token}"}
+        capabilities = client.get("/api/v1/health/capabilities", headers=auth)
+        assert capabilities.status_code == 200
+        assert set(capabilities.json()["schema_versions"]) == {"1.0", "1.1"}
+        assert capabilities.json()["synthetic_only"] is True
+        assert capabilities.json()["real_healthkit_enabled"] is False
+        headers = {
+            **auth,
+            "Content-Type": "application/json",
+            "Idempotency-Key": body.batch_id,
+            "X-Payload-SHA256": payload_sha256(body),
+        }
+        wire = body.model_dump_json(exclude_none=True)
+        accepted = client.post("/api/v1/health/batches", content=wire, headers=headers)
+        replay = client.post("/api/v1/health/batches", content=wire, headers=headers)
+        assert (accepted.status_code, replay.status_code) == (201, 200)
+        assert accepted.json()["record_count"] == 21
+        assert replay.json() == {**accepted.json(), "duplicate": True}
 
 
 def test_device_enrollment_idempotency_scope_and_revocation(
@@ -111,6 +145,12 @@ def test_device_enrollment_idempotency_scope_and_revocation(
         assert duplicate.status_code == 200
         assert duplicate.json()["duplicate"] is True
         assert duplicate.json()["correlation_id"] == accepted.json()["correlation_id"]
+        metrics = client.get("/v1/agent/analytics/operations", headers=OPERATOR)
+        assert metrics.status_code == 200
+        assert metrics.json()["records_by_status"]["accepted"] >= 1
+        assert metrics.json()["replay_rate"] > 0
+        assert metrics.json()["quarantined_batch_rate"] == 0
+        assert client.get("/v1/agent/analytics/operations").status_code == 401
 
         conflict = batch(first_id)
         conflict_payload = conflict.model_dump(mode="json", exclude_none=True)
@@ -241,8 +281,10 @@ def test_mobile_catalog_hides_interrupted_publication_and_recovers() -> None:
                 pipeline.read_gold()
             available = True
             store.fail_after_read = False
-            assert pipeline.read_gold() == [
-                {"metric_type": "heart_rate", "sample_count": 1, "value_sum": 72.0}
-            ]
+            [result] = pipeline.read_gold()
+            assert result["metric_type"] == "heart_rate"
+            assert result["sample_count"] == 1
+            assert result["value_sum"] == 72.0
+            assert result["unit"] == "count/min"
     finally:
         engine.dispose()

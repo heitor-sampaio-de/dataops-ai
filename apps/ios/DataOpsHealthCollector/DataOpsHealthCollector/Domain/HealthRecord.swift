@@ -52,32 +52,38 @@ struct CanonicalRecord: Codable, Identifiable, Sendable, Equatable {
   }
 
   static func quantity(
-    id: String, deviceID: String, metric: String, value: Double, unit: String, at time: Date
+    id: String, deviceID: String, metric: String, value: Double, unit: String, at time: Date,
+    end: Date? = nil, schemaVersion: String = "1.0"
   ) -> CanonicalRecord {
     CanonicalRecord(
-      recordType: .quantity, schemaVersion: "1.0", recordID: id, deviceID: deviceID,
-      source: "apple_health", sourceApplication: "synthetic.health", startTime: time, endTime: time,
+      recordType: .quantity, schemaVersion: schemaVersion, recordID: id, deviceID: deviceID,
+      source: "apple_health", sourceApplication: "synthetic.health", startTime: time,
+      endTime: end ?? time,
       deletionTime: nil, deletedRecordID: nil, metricType: metric, value: value, unit: unit,
       stage: nil, activityType: nil, durationSeconds: nil, totalEnergyKcal: nil, operation: .upsert,
       metadata: [:])
   }
 
   static func syntheticDeletion(
-    id: String, targetID: String, deviceID: String, at date: Date
+    id: String, targetID: String, deviceID: String, at date: Date, schemaVersion: String = "1.0"
   ) -> CanonicalRecord {
     CanonicalRecord(
-      recordType: .deleted, schemaVersion: "1.0", recordID: id, deviceID: deviceID,
+      recordType: .deleted, schemaVersion: schemaVersion, recordID: id, deviceID: deviceID,
       source: "apple_health", sourceApplication: "synthetic.health", startTime: nil, endTime: nil,
       deletionTime: date, deletedRecordID: targetID, metricType: nil, value: nil, unit: nil,
       stage: nil, activityType: nil, durationSeconds: nil, totalEnergyKcal: nil,
       operation: .delete, metadata: [:])
   }
 
-  static func sleep(id: String, deviceID: String, start: Date, end: Date, stage: String? = nil)
+  static func sleep(
+    id: String, deviceID: String, start: Date, end: Date, stage: String? = nil,
+    schemaVersion: String = "1.0"
+  )
     -> CanonicalRecord
   {
     CanonicalRecord(
-      recordType: stage == nil ? .sleepSession : .sleepStage, schemaVersion: "1.0", recordID: id,
+      recordType: stage == nil ? .sleepSession : .sleepStage, schemaVersion: schemaVersion,
+      recordID: id,
       deviceID: deviceID, source: "apple_health", sourceApplication: "synthetic.health",
       startTime: start, endTime: end, deletionTime: nil, deletedRecordID: nil, metricType: "sleep",
       value: nil, unit: nil, stage: stage, activityType: nil, durationSeconds: nil,
@@ -85,10 +91,11 @@ struct CanonicalRecord: Codable, Identifiable, Sendable, Equatable {
   }
 
   static func workout(
-    id: String, deviceID: String, start: Date, duration: Double, activity: String, energy: Double
+    id: String, deviceID: String, start: Date, duration: Double, activity: String, energy: Double,
+    schemaVersion: String = "1.0"
   ) -> CanonicalRecord {
     CanonicalRecord(
-      recordType: .workout, schemaVersion: "1.0", recordID: id, deviceID: deviceID,
+      recordType: .workout, schemaVersion: schemaVersion, recordID: id, deviceID: deviceID,
       source: "apple_health", sourceApplication: "synthetic.health", startTime: start,
       endTime: start.addingTimeInterval(duration), deletionTime: nil, deletedRecordID: nil,
       metricType: "workout", value: nil, unit: nil, stage: nil, activityType: activity,

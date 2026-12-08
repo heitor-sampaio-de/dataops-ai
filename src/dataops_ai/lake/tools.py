@@ -28,6 +28,7 @@ class LakeArguments(BaseModel, extra="forbid"):
 
 class LakeEvidence(BaseModel):
     storage: str
+    storage_provider: Literal["rustfs", "r2"] | None = None
     freshness: str | None = None
     status: str | None = None
     run_id: str | None = None
@@ -65,7 +66,9 @@ class LakeMetadataTool(Tool[LakeArguments]):
         self, context: ToolContext, arguments: LakeArguments
     ) -> LakeEvidence:
         try:
-            await asyncio.to_thread(require_storage, self.settings)
+            await asyncio.to_thread(
+                require_storage, self.settings, record_failure=False
+            )
         except StorageUnavailable as exc:
             storage = exc.code
         else:
@@ -117,6 +120,7 @@ class LakeMetadataTool(Tool[LakeArguments]):
                         manifests.c.cursor,
                         manifests.c.quality,
                         manifests.c.parents,
+                        manifests.c.objects,
                     )
                     .where(manifests.c.dataset == arguments.dataset)
                     .order_by(manifests.c.cursor.desc())
@@ -145,8 +149,27 @@ class LakeMetadataTool(Tool[LakeArguments]):
             evidence.quality = {
                 key: value
                 for key, value in manifest.quality.items()
-                if key in {"accepted", "invalid", "duplicates", "late"}
+                if key
+                in {
+                    "accepted",
+                    "invalid",
+                    "duplicates",
+                    "late",
+                    "deleted",
+                    "received",
+                    "tombstone_events",
+                    "suppressed",
+                    "source_freshness_epoch",
+                    "interval_conflicts",
+                }
                 and type(value) is int
             }
             evidence.parent_batches = manifest.parents
+            providers = {
+                item.get("storage_provider", "rustfs") for item in manifest.objects
+            }
+            if providers == {"r2"}:
+                evidence.storage_provider = "r2"
+            elif providers == {"rustfs"}:
+                evidence.storage_provider = "rustfs"
         return evidence
