@@ -16,6 +16,8 @@ from dataops_ai.lake.storage import S3ObjectStore
 
 
 def run(stage: str, start: int = 0, stop: int = 100_000) -> object:
+    if os.environ.get("DATAOPS_LAKE_BACKEND") == "aws":
+        raise ValueError("AWS primary qualification uses the encrypted mobile worker.")
     if os.environ.get("DATAOPS_LAKE_BACKEND") == "r2":
         with worker_slot():
             return run_r2(stage, start, stop)

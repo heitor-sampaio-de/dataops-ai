@@ -1,0 +1,479 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private synthetic primary data lake and scoped data-plane roles",
+  "Parameters": {
+    "RuntimeAssumerArn": {
+      "Type": "String",
+      "AllowedPattern": "arn:aws:iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]+"
+    }
+  },
+  "Resources": {
+    "LakeBucket": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "BucketName": {
+          "Fn::Sub": "dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+        },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "IgnorePublicAcls": true,
+          "BlockPublicPolicy": true,
+          "RestrictPublicBuckets": true
+        },
+        "Tags": [
+          {
+            "Key": "Project",
+            "Value": "DataOpsAI"
+          },
+          {
+            "Key": "Environment",
+            "Value": "synthetic"
+          }
+        ]
+      }
+    },
+    "LakePolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": {
+          "Ref": "LakeBucket"
+        },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Deny",
+              "Action": "s3:*",
+              "Resource": [
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+                },
+                {
+                  "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/*"
+                }
+              ],
+              "Principal": "*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              }
+            },
+            {
+              "Effect": "Deny",
+              "Action": "s3:PutObject",
+              "Resource": {
+                "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/*"
+              },
+              "Principal": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "s3:x-amz-server-side-encryption": "AES256"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "BronzeRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "dataops-ai-primary-bronze",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Ref": "RuntimeAssumerArn"
+                }
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "SyntheticLake",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/bronze/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/quarantine/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "qualification/bronze/*",
+                        "qualification/quarantine/*"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/bronze/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/quarantine/*"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "SilverRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "dataops-ai-primary-silver",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Ref": "RuntimeAssumerArn"
+                }
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "SyntheticLake",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/bronze/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/silver/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/quarantine/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "qualification/bronze/*",
+                        "qualification/quarantine/*",
+                        "qualification/silver/*"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/silver/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/quarantine/*"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "GoldRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "dataops-ai-primary-gold",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Ref": "RuntimeAssumerArn"
+                }
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "SyntheticLake",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/silver/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/gold/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "qualification/gold/*",
+                        "qualification/silver/*"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/gold/*"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "AnalyticsRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "dataops-ai-primary-analytics",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Ref": "RuntimeAssumerArn"
+                }
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "SyntheticLake",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/gold/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "qualification/gold/*"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "BackupSourceRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "dataops-ai-primary-backupsource",
+        "MaxSessionDuration": 3600,
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": {
+                  "Ref": "RuntimeAssumerArn"
+                }
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "SyntheticLake",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": [
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/bronze/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/silver/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/gold/*"
+                    },
+                    {
+                      "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}/qualification/quarantine/*"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:ListBucket",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:s3:::dataops-ai-primary-${AWS::AccountId}-${AWS::Region}"
+                  },
+                  "Condition": {
+                    "StringLike": {
+                      "s3:prefix": [
+                        "qualification/bronze/*",
+                        "qualification/quarantine/*",
+                        "qualification/silver/*",
+                        "qualification/gold/*"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "Bucket": {
+      "Value": {
+        "Ref": "LakeBucket"
+      }
+    },
+    "BronzeRole": {
+      "Value": {
+        "Fn::GetAtt": [
+          "BronzeRole",
+          "Arn"
+        ]
+      }
+    },
+    "SilverRole": {
+      "Value": {
+        "Fn::GetAtt": [
+          "SilverRole",
+          "Arn"
+        ]
+      }
+    },
+    "GoldRole": {
+      "Value": {
+        "Fn::GetAtt": [
+          "GoldRole",
+          "Arn"
+        ]
+      }
+    },
+    "AnalyticsRole": {
+      "Value": {
+        "Fn::GetAtt": [
+          "AnalyticsRole",
+          "Arn"
+        ]
+      }
+    },
+    "BackupSourceRole": {
+      "Value": {
+        "Fn::GetAtt": [
+          "BackupSourceRole",
+          "Arn"
+        ]
+      }
+    }
+  }
+}

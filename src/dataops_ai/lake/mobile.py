@@ -12,7 +12,7 @@ from dataops_ai.lake.catalog import SchemaDrift
 from dataops_ai.lake.encryption import FORMAT, configured_envelope
 from dataops_ai.lake.mobile_metrics import domain_rows
 from dataops_ai.lake.operations import guarded_query
-from dataops_ai.lake.pipeline import _unpack, parquet
+from dataops_ai.lake.pipeline import _arrow, _unpack, parquet
 from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.storage import ObjectIntegrityError, ObjectStore
 
@@ -130,7 +130,9 @@ class MobilePipeline:
         self.stores = stores
         self.guard = guard
 
-    def _read(self, role: str, layer: str, key: str) -> list[dict[str, Any]]:
+    def _read(
+        self, role: str, layer: str, key: str, metric: str | None = None
+    ) -> list[dict[str, Any]]:
         try:
             payload = self.stores[role].get(layer, key)
         except ObjectIntegrityError:
@@ -141,7 +143,27 @@ class MobilePipeline:
             payload = self.envelope.open(payload, context)
         elif payload.startswith(FORMAT):
             raise StorageUnavailable("ENCRYPTION_KEY_UNAVAILABLE", "encryption")
-        return _unpack(payload)
+        if metric is None:
+            return _unpack(payload)
+
+        import duckdb
+
+        pa, pq = _arrow()
+        with duckdb.connect(
+            config={
+                "enable_external_access": "false",
+                "memory_limit": "256MB",
+                "threads": "2",
+                "max_temp_directory_size": "0B",
+            }
+        ) as conn:
+            conn.register("gold", pq.read_table(pa.BufferReader(payload)))
+            filtered: list[dict[str, Any]] = (
+                conn.execute("SELECT * FROM gold WHERE metric_type = ?", [metric])
+                .to_arrow_table()
+                .to_pylist()
+            )
+            return filtered
 
     def publish_bronze(self, batch: HealthBatch, start: int) -> bool:
         batch_hash = bronze_identity(batch)
@@ -266,7 +288,7 @@ class MobilePipeline:
             build=build,
         )
 
-    def read_gold(self) -> list[dict[str, Any]]:
+    def read_gold(self, metric: str | None = None) -> list[dict[str, Any]]:
         """Read only the newest committed snapshot."""
 
         def read() -> list[dict[str, Any]]:
@@ -276,7 +298,7 @@ class MobilePipeline:
             return [
                 row
                 for obj in snapshots[-1]["objects"]
-                for row in self._read("analytics", "gold", obj["key"])
+                for row in self._read("analytics", "gold", obj["key"], metric)
             ]
 
         return guarded_query(self.guard, read)

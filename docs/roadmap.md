@@ -152,3 +152,11 @@ Operational readiness remains NOT_READY.
 The isolated candidate integrates the approved backend and mobile checkpoints.
 See the [operational qualification runbook](phase-6.7-b25-operational-qualification.md)
 for open gates and the physical iPhone handoff. Operational readiness is NOT_READY.
+
+### Phase 6.7-B.2.5 — AWS primary qualification path
+
+AWS S3 is the candidate primary provider for synthetic operational qualification.
+RustFS remains supported locally. R2 is optional, and its exposed-credential
+revocation remains a separate consumer-reviewed task. See the
+[AWS primary qualification runbook](phase-6.7-b25-aws-primary.md). Production
+readiness remains NOT_READY.

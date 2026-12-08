@@ -20,6 +20,7 @@ TRANSIENT_CODES = frozenset(
         "storage_probe_timeout",
         "RUSTFS_UNAVAILABLE",
         "R2_UNAVAILABLE",
+        "AWS_PRIMARY_UNAVAILABLE",
         "BACKUP_DESTINATION_UNAVAILABLE",
     }
 )

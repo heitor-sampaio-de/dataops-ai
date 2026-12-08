@@ -105,6 +105,20 @@ def require_storage(settings: Settings, *, record_failure: bool = True) -> None:
 
         RestoredStore(settings)
         return
+    if backend == "aws":
+        from dataops_ai.lake.aws_primary import configured_store as aws_store
+        from dataops_ai.lake.aws_primary import qualification_state as aws_state
+
+        if record_failure:
+            aws_store(settings).guard()
+        else:
+            try:
+                state = read_state(aws_state(settings))
+            except StateUnavailable:
+                raise StorageUnavailable("AWS_PRIMARY_CIRCUIT_OPEN", "aws") from None
+            if state.maintenance or state.circuit != "HEALTHY":
+                raise StorageUnavailable("AWS_PRIMARY_CIRCUIT_OPEN", "aws")
+        return
     if backend == "r2":
         from dataops_ai.lake.r2 import configured_store, qualification_state
 
@@ -120,7 +134,10 @@ def require_storage(settings: Settings, *, record_failure: bool = True) -> None:
             if state.circuit == "SUSPECT":
                 raise StorageUnavailable("R2_UNAVAILABLE", "r2")
         return
-    if backend != "rustfs" or settings.db_name == "dataops_r2_qualification":
+    if backend != "rustfs" or settings.db_name in {
+        "dataops_r2_qualification",
+        "dataops_aws_primary_qualification",
+    }:
         raise StorageUnavailable("storage_configuration_invalid", "external")
     if settings.lake_volume_uuid is None:
         raise StorageUnavailable("volume_identity_unconfigured", "external")

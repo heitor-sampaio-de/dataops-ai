@@ -19,7 +19,6 @@ from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.storage import S3ObjectStore
 from dataops_ai.resilience import StateUnavailable, read_state, transition
 
-OUTAGE = "R2_UNAVAILABLE"
 LAYERS = frozenset({"bronze", "silver", "gold", "quarantine"})
 
 
@@ -121,11 +120,15 @@ class R2Config(BaseModel):
 
 
 class R2ObjectStore(S3ObjectStore):
+    provider = "r2"
+    code_prefix = "R2"
+
     def __init__(self, config: R2Config, client: Any, namespace: str, state: Path):
         super().__init__(client)
         if not re.fullmatch(r"qualification/[a-z0-9-]{8,64}", namespace):
             raise ValueError("An isolated R2 qualification namespace is required.")
         self.config = config
+        self.bucket = config.bucket
         self.namespace = namespace
         self.state = state
 
@@ -145,37 +148,65 @@ class R2ObjectStore(S3ObjectStore):
         try:
             state = read_state(self.state)
         except (StateUnavailable, OSError):
-            raise StorageUnavailable("R2_CIRCUIT_OPEN", "r2") from None
+            raise StorageUnavailable(
+                f"{self.code_prefix}_CIRCUIT_OPEN", self.provider
+            ) from None
         if state.maintenance or state.circuit not in ("HEALTHY", "SUSPECT"):
-            raise StorageUnavailable("R2_CIRCUIT_OPEN", "r2")
+            raise StorageUnavailable(f"{self.code_prefix}_CIRCUIT_OPEN", self.provider)
         try:
             yield
         except (ConnectionError, HTTPClientError):
-            transition("fault", "storage_incident", self.state, OUTAGE)
-            raise StorageUnavailable(OUTAGE, "r2") from None
+            transition(
+                "fault",
+                "storage_incident",
+                self.state,
+                f"{self.code_prefix}_UNAVAILABLE",
+            )
+            raise StorageUnavailable(
+                f"{self.code_prefix}_UNAVAILABLE", self.provider
+            ) from None
         except ClientError as exc:
             status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
             if status == 429 or status >= 500:
-                transition("fault", "storage_incident", self.state, OUTAGE)
-                raise StorageUnavailable(OUTAGE, "r2") from None
+                transition(
+                    "fault",
+                    "storage_incident",
+                    self.state,
+                    f"{self.code_prefix}_UNAVAILABLE",
+                )
+                raise StorageUnavailable(
+                    f"{self.code_prefix}_UNAVAILABLE", self.provider
+                ) from None
             # Authorization, bucket and configuration failures are not transient.
             if status in (401, 403) or (
                 status == 404 and exc.operation_name == "HeadBucket"
             ):
-                transition("fault", "storage_incident", self.state, "R2_ACCESS_DENIED")
-                raise StorageUnavailable("R2_ACCESS_DENIED", "r2") from None
-            raise StorageUnavailable("R2_OBJECT_UNAVAILABLE", "r2") from None
+                transition(
+                    "fault",
+                    "storage_incident",
+                    self.state,
+                    f"{self.code_prefix}_ACCESS_DENIED",
+                )
+                raise StorageUnavailable(
+                    f"{self.code_prefix}_ACCESS_DENIED", self.provider
+                ) from None
+            raise StorageUnavailable(
+                f"{self.code_prefix}_OBJECT_UNAVAILABLE", self.provider
+            ) from None
+
+    def probe(self) -> None:
+        self.client.head_bucket(Bucket=self.bucket)
 
     def guard(self) -> None:
         with self.operation():
             before = read_state(self.state)
-            self.client.head_bucket(Bucket=self.config.bucket)
+            self.probe()
         if before.circuit == "SUSPECT" and before.history:
             transition(
                 "probe_ok",
                 "storage_incident",
                 self.state,
-                OUTAGE,
+                f"{self.code_prefix}_UNAVAILABLE",
                 observed_at=before.history[-1].timestamp,
             )
         with self.operation():
@@ -184,10 +215,17 @@ class R2ObjectStore(S3ObjectStore):
     def recover(self) -> None:
         attempt = transition("recovering", "recovery_validation", self.state)
         try:
-            self.client.head_bucket(Bucket=self.config.bucket)
+            self.probe()
         except Exception:
-            transition("fault", "recovery_validation", self.state, OUTAGE)
-            raise StorageUnavailable(OUTAGE, "r2") from None
+            transition(
+                "fault",
+                "recovery_validation",
+                self.state,
+                f"{self.code_prefix}_UNAVAILABLE",
+            )
+            raise StorageUnavailable(
+                f"{self.code_prefix}_UNAVAILABLE", self.provider
+            ) from None
         transition(
             "reopen",
             "recovery_validation",
@@ -240,11 +278,15 @@ def qualification_state(settings: Settings) -> Path:
     return state
 
 
-def bind_catalog(engine: Engine, namespace: str) -> None:
+def bind_catalog(
+    engine: Engine, namespace: str, *, database: str = "dataops_r2_qualification"
+) -> None:
     """Prevent an existing disposable catalog from switching provider or prefix."""
     with engine.begin() as conn:
-        if conn.scalar(text("SELECT current_database()")) != "dataops_r2_qualification":
-            raise ValueError("R2 requires the designated disposable catalog.")
+        if conn.scalar(text("SELECT current_database()")) != database:
+            raise ValueError(
+                "Cloud storage requires its designated disposable catalog."
+            )
         conn.execute(text("SELECT pg_advisory_xact_lock(66006001)"))
         conn.execute(
             text(

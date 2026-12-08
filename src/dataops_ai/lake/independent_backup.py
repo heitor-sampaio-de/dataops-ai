@@ -22,6 +22,8 @@ from dataops_ai.config.settings import Settings
 from dataops_ai.db.models import HealthBatchRecord
 from dataops_ai.db.session import create_engine as async_engine
 from dataops_ai.investigations.store import InvestigationStore
+from dataops_ai.lake.aws_primary import DATABASE
+from dataops_ai.lake.aws_primary import configured_store as aws_store
 from dataops_ai.lake.catalog import manifests
 from dataops_ai.lake.encryption import FORMAT, HEADER, Envelope, dataset_key
 from dataops_ai.lake.mobile_worker import _store
@@ -30,6 +32,7 @@ from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.r2 import R2ObjectStore, configured_store
 from dataops_ai.lake.rca import report
 from dataops_ai.lake.recovery_keys import RecoveryKeys
+from dataops_ai.lake.storage import ObjectStore
 from dataops_ai.lake.tools import LakeEvidence
 from dataops_ai.resilience import read_state, transition, validate_owner
 
@@ -240,13 +243,13 @@ def backup(
         or settings.db_port < 1024
         or settings.db_port == 5432
         or settings.db_name
-        not in {"dataops_backup_qualification", "dataops_r2_qualification"}
+        not in {"dataops_backup_qualification", "dataops_r2_qualification", DATABASE}
         or not settings.lake_enabled
         or not settings.health_synthetic_only
     ):
         raise ValueError("Backup requires a designated disposable loopback database.")
     provider = os.environ.get("DATAOPS_LAKE_BACKEND")
-    if provider not in {"rustfs", "r2"} or mode not in {"full", "incremental"}:
+    if provider not in {"rustfs", "r2", "aws"} or mode not in {"full", "incremental"}:
         raise ValueError("Choose an explicit provider and backup mode.")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}", run_id):
         raise ValueError("Invalid synthetic run identifier.")
@@ -265,8 +268,17 @@ def backup(
         if mode == "incremental" and (not previous or previous["source"] != source):
             raise ValueError("A verified local full-backup receipt is required.")
         history = previous["objects"] if previous else {}
-        require_storage(settings)
-        store = configured_store(settings) if provider == "r2" else _store("backup")
+        if provider == "aws":
+            primary = aws_store(settings, "backupsource")
+            store: ObjectStore = primary
+            source_guard = primary.guard
+        else:
+            store = configured_store(settings) if provider == "r2" else _store("backup")
+
+            def source_guard() -> None:
+                require_storage(settings)
+
+        source_guard()
         engine = create_engine(settings.database_url, hide_parameters=True)
         active_key = os.urandom(32)
         artifact_cipher = Envelope(1, lambda _: active_key)
@@ -307,7 +319,7 @@ def backup(
                     ident = sha256(f"{layer}/{key}".encode()).hexdigest()
                     if ident in objects:
                         continue
-                    require_storage(settings)
+                    source_guard()
                     payload = store.get(layer, key)
                     if sha256(payload).hexdigest() != obj["sha256"]:
                         raise StorageUnavailable(
@@ -420,7 +432,7 @@ def main() -> None:
             settings.db_host == "127.0.0.1"
             and settings.db_port != 5432
             and settings.db_name
-            in {"dataops_backup_qualification", "dataops_r2_qualification"}
+            in {"dataops_backup_qualification", "dataops_r2_qualification", DATABASE}
         ):
             asyncio.run(_record_failure(settings, exc))
         raise

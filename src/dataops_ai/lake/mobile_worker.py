@@ -12,11 +12,13 @@ from sqlalchemy.engine import Engine
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.models import HealthBatchRecord
 from dataops_ai.health.payload import read_batch
+from dataops_ai.lake.aws_primary import DATABASE
+from dataops_ai.lake.aws_primary import configured_store as aws_store
 from dataops_ai.lake.catalog import Catalog
 from dataops_ai.lake.mobile import MobilePipeline, bronze_identity
 from dataops_ai.lake.operations import require_storage, worker_slot
 from dataops_ai.lake.preflight import StorageUnavailable
-from dataops_ai.lake.r2 import bind_catalog, configured_store
+from dataops_ai.lake.r2 import R2ObjectStore, bind_catalog, configured_store
 from dataops_ai.lake.restored_storage import RestoredStore
 from dataops_ai.lake.storage import ObjectStore, S3ObjectStore
 
@@ -70,30 +72,36 @@ def _run_mobile(stage: str) -> int:
     def guard() -> None:
         require_storage(settings)
 
-    r2 = (
-        configured_store(settings)
-        if os.environ.get("DATAOPS_LAKE_BACKEND") == "r2"
-        else None
-    )
-    check = r2.guard if r2 else guard
-    check()
     roles = {
         "bronze": ("bronze",),
         "silver": ("silver",),
         "gold": ("gold",),
         "quality": ("analytics",),
     }[stage]
+    backend = os.environ.get("DATAOPS_LAKE_BACKEND")
+    cloud: R2ObjectStore | None
+    if backend == "aws":
+        cloud = aws_store(settings, roles[0])
+    elif backend == "r2":
+        cloud = configured_store(settings)
+    else:
+        cloud = None
+    check = cloud.guard if cloud else guard
+    check()
     engine = create_engine(settings.database_url)
     try:
-        if r2:
-            bind_catalog(engine, r2.namespace)
+        if cloud:
+            if cloud.provider == "aws":
+                bind_catalog(engine, cloud.namespace, database=DATABASE)
+            else:
+                bind_catalog(engine, cloud.namespace)
         catalog = Catalog(
             engine,
-            storage_provider="r2" if r2 else "rustfs",
-            storage_namespace=r2.namespace if r2 else None,
+            storage_provider=cloud.provider if cloud else "rustfs",
+            storage_namespace=cloud.namespace if cloud else None,
         )
         pipeline = MobilePipeline(
-            catalog, {role: r2 if r2 else _store(role) for role in roles}, check
+            catalog, {role: cloud if cloud else _store(role) for role in roles}, check
         )
         with engine.begin() as lock:
             acquired: bool = lock.execute(

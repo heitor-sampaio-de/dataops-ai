@@ -15,7 +15,8 @@ def isolated_schedule_enabled() -> bool:
         os.environ.get("DATAOPS_BACKUP_TEST_SCHEDULE") == "1"
         and os.environ.get("DATAOPS_HEALTH_SYNTHETIC_ONLY") == "true"
         and os.environ.get("DATAOPS_DB_HOST") == "127.0.0.1"
-        and os.environ.get("DATAOPS_DB_NAME") == "dataops_backup_qualification"
+        and os.environ.get("DATAOPS_DB_NAME")
+        in {"dataops_backup_qualification", "dataops_aws_primary_qualification"}
         and (port := os.environ.get("DATAOPS_DB_PORT", "")).isascii()
         and port.isdecimal()
         and 1024 < int(port) <= 65535
