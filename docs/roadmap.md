@@ -114,3 +114,11 @@ aggregation rules, benchmark results and rollback boundaries.
 
 Operational readiness remains **NOT_READY**. Independent encrypted disaster
 recovery remains **BLOCKED**. Phase 6.7-B.2 is **NOT_STARTED**.
+
+## Phase 6.7-B.2 — Backend security and DR
+
+Synthetic encryption, key rotation, storage authorization and failure
+handling are tracked in the [security and recovery qualification](phase-6.7-b2-security-dr.md).
+The independent AWS backup stack remains a proposal. R2 rotation, production
+permission qualification, independent restore and cold boot remain open.
+Operational readiness is **NOT_READY**. Phase 6.7-B.3 is **NOT_STARTED**.

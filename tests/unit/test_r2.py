@@ -99,3 +99,25 @@ def test_r2_honors_installation_maintenance_without_opening_r2_state(
     with pytest.raises(StorageUnavailable, match="MAINTENANCE_ACTIVE"):
         configured_store(Settings())
     assert not (root / "r2").exists()
+
+
+def test_r2_download_faults_stay_with_selected_provider(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = Client()
+    local = tmp_path.resolve() / "rustfs"
+    monkeypatch.setenv("DATAOPS_RESILIENCE_STATE_DIR", str(local))
+    r2 = store_for(client, tmp_path.resolve() / "r2")
+
+    def denied(**kwargs: object) -> None:
+        raise exceptions.ClientError(
+            {"ResponseMetadata": {"HTTPStatusCode": 403}},
+            "GetObject",
+        )
+
+    monkeypatch.setattr(client, "get_object", denied)
+    with pytest.raises(StorageUnavailable, match="R2_ACCESS_DENIED"):
+        r2.get("bronze", "fixture/synthetic.parquet")
+    assert read_state(r2.state).circuit == "OPEN"
+    assert read_state(local).circuit == "HEALTHY"
+    assert not local.exists()

@@ -28,18 +28,24 @@ def classify_storage_operation() -> Iterator[None]:
 
     try:
         yield
-    except (ConnectionError, HTTPClientError) as exc:
-        raise unavailable() from exc
+    except (ConnectionError, HTTPClientError):
+        raise unavailable() from None
     except ClientError as exc:
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
         if isinstance(status, int) and status >= 500:
-            raise unavailable() from exc
-        raise
+            raise unavailable() from None
+        if status in (401, 403):
+            raise StorageUnavailable("RUSTFS_ACCESS_DENIED", "rustfs") from None
+        raise StorageUnavailable("RUSTFS_OBJECT_UNAVAILABLE", "rustfs") from None
 
 
 class ObjectStore(Protocol):
     def put(self, bucket: str, key: str, data: bytes) -> None: ...
     def get(self, bucket: str, key: str) -> bytes: ...
+
+
+class ObjectIntegrityError(ValueError):
+    """Object bytes did not match their committed content address."""
 
 
 class S3ObjectStore:
@@ -64,14 +70,17 @@ class S3ObjectStore:
 
     def get(self, bucket: str, key: str) -> bytes:
         with classify_storage_operation():
-            response = self.client.get_object(Bucket=bucket, Key=key)
-            stream = response["Body"]
-            try:
-                data: bytes = stream.read(64 * 1024 * 1024 + 1)
-            finally:
-                stream.close()
+            return self._download(bucket, key)
+
+    def _download(self, bucket: str, key: str) -> bytes:
+        response = self.client.get_object(Bucket=bucket, Key=key)
+        stream = response["Body"]
+        try:
+            data: bytes = stream.read(64 * 1024 * 1024 + 1)
+        finally:
+            stream.close()
         if len(data) > 64 * 1024 * 1024:
             raise ValueError("Parquet object exceeds the read budget.")
         if not key.endswith(f"/{sha256(data).hexdigest()}.parquet"):
-            raise ValueError("Published object integrity check failed.")
+            raise ObjectIntegrityError("Published object integrity check failed.")
         return data

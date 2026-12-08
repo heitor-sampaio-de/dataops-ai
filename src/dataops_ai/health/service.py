@@ -18,6 +18,7 @@ from dataops_ai.db.models import (
     HealthEnrollmentChallenge,
 )
 from dataops_ai.health.contracts import HealthBatch, canonical_json, payload_sha256
+from dataops_ai.health.payload import protect_batch
 from dataops_ai.health.security import (
     device_token,
     enrollment_code,
@@ -311,6 +312,7 @@ class HealthService:
             if not self.settings.lake_enabled:
                 raise StorageUnavailable("lake_disabled", "external")
             await asyncio.to_thread(require_storage, self.settings)
+            payload = await asyncio.to_thread(protect_batch, batch, payload)
             accepted_at = datetime.now(UTC)
             try:
                 await connection.execute(

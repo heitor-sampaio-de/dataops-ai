@@ -288,3 +288,43 @@ def test_mobile_catalog_hides_interrupted_publication_and_recovers() -> None:
             assert result["unit"] == "count/min"
     finally:
         engine.dispose()
+
+
+def test_encrypted_batch_acknowledgment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy import select
+
+    from dataops_ai.db.models import HealthBatchRecord
+    from dataops_ai.health.payload import read_batch
+    from dataops_ai.lake import encryption
+
+    monkeypatch.setattr("dataops_ai.health.service.require_storage", lambda _: None)
+    monkeypatch.setenv("DATAOPS_LAKE_ENCRYPTION_KEY_VERSION", "1")
+    monkeypatch.setattr(encryption, "dataset_key", lambda _: b"a" * 32)
+    with TestClient(create_app(settings()), base_url="http://127.0.0.1") as client:
+        device, token = enroll(client, "Synthetic encrypted fixture")
+        sample = batch(device, f"encrypted-{uuid4().hex}")
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Idempotency-Key": sample.batch_id,
+            "X-Payload-SHA256": payload_sha256(sample),
+            "Content-Type": "application/json",
+        }
+        for expected in (201, 200):
+            result = client.post(
+                "/api/v1/health/batches",
+                headers=headers,
+                content=sample.model_dump_json(exclude_none=True),
+            )
+            assert result.status_code == expected
+    engine = create_engine(settings().database_url, hide_parameters=True)
+    try:
+        with engine.connect() as connection:
+            saved = connection.scalar(
+                select(HealthBatchRecord.payload).where(
+                    HealthBatchRecord.batch_id == sample.batch_id,
+                )
+            )
+            assert saved is not None and set(saved) == {"encrypted"}
+            assert read_batch(saved, device, sample.batch_id) == sample
+    finally:
+        engine.dispose()

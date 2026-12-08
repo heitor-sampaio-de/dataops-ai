@@ -4,16 +4,18 @@ import os
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.engine import Engine
 
 from dataops_ai.config.settings import Settings
 from dataops_ai.db.models import HealthBatchRecord
-from dataops_ai.health.contracts import HealthBatch
+from dataops_ai.health.payload import read_batch
 from dataops_ai.lake.catalog import Catalog
 from dataops_ai.lake.mobile import MobilePipeline, bronze_identity
 from dataops_ai.lake.operations import require_storage, worker_slot
+from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.r2 import bind_catalog, configured_store
 from dataops_ai.lake.storage import S3ObjectStore
 
@@ -115,13 +117,24 @@ def _process(
         committed = {item["batch"]: item["cursor"] for item in manifests}
         with engine.connect() as connection:
             pending = connection.execute(
-                select(HealthBatchRecord.id, HealthBatchRecord.payload)
+                select(
+                    HealthBatchRecord.id,
+                    HealthBatchRecord.payload,
+                    HealthBatchRecord.device_id,
+                    HealthBatchRecord.batch_id,
+                )
                 .where(HealthBatchRecord.status == "accepted")
                 .order_by(HealthBatchRecord.accepted_at, HealthBatchRecord.id)
                 .limit(100)
             ).all()
         for row in pending:
-            batch = HealthBatch.model_validate(row.payload)
+            try:
+                batch = read_batch(row.payload, str(row.device_id), row.batch_id)
+            except StorageUnavailable as exc:
+                catalog.record_run(
+                    str(uuid4()), "mobile_health_bronze", "blocked", exc.code
+                )
+                raise
             published_at_cursor = committed.get(bronze_identity(batch))
             if published_at_cursor is None:
                 pipeline.publish_bronze(batch, cursor)

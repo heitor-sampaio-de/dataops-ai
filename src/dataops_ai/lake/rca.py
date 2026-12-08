@@ -24,6 +24,12 @@ STORAGE_CODES = frozenset(
         "storage_path_unavailable",
         "filesystem_unavailable",
         "capacity_critical",
+        "ENCRYPTION_KEY_UNAVAILABLE",
+        "CIPHERTEXT_INVALID",
+        "OBJECT_INTEGRITY_INVALID",
+        "RUSTFS_ACCESS_DENIED",
+        "RUSTFS_OBJECT_UNAVAILABLE",
+        "ENCRYPTION_MODE_MISMATCH",
         "R2_UNAVAILABLE",
         "R2_CIRCUIT_OPEN",
         "R2_ACCESS_DENIED",
@@ -41,6 +47,9 @@ STORAGE_CODES = frozenset(
 
 def classification(code: str | None) -> str:
     return {
+        "ENCRYPTION_KEY_UNAVAILABLE": "ENCRYPTION_KEY_UNAVAILABLE",
+        "CIPHERTEXT_INVALID": "CIPHERTEXT_INVALID",
+        "ENCRYPTION_MODE_MISMATCH": "ENCRYPTION_MODE_MISMATCH",
         "schema_drift": "SCHEMA_DRIFT",
         "pipeline_failed": "PIPELINE_FAILURE",
         "volume_unavailable": "STORAGE_VOLUME_MISSING",

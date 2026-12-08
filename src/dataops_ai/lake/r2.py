@@ -14,6 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from dataops_ai.config.settings import Settings
+from dataops_ai.lake.encryption import keychain_password
 from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.storage import S3ObjectStore
 from dataops_ai.resilience import StateUnavailable, read_state, transition
@@ -50,6 +51,25 @@ class R2Config(BaseModel):
                     values[key] = value
         except OSError as exc:
             raise ValueError("R2 configuration is unreadable.") from exc
+        return cls.from_values(values)
+
+    @classmethod
+    def load_keychain(cls, account: str) -> "R2Config":
+        import json
+
+        try:
+            values = json.loads(keychain_password("DataOps AI R2", account))
+            if not isinstance(values, dict) or not all(
+                isinstance(key, str) and isinstance(value, str)
+                for key, value in values.items()
+            ):
+                raise ValueError
+            return cls.from_values(values)
+        except ValueError:
+            raise StorageUnavailable("R2_CONFIGURATION_INVALID", "r2") from None
+
+    @classmethod
+    def from_values(cls, values: dict[str, str]) -> "R2Config":
         endpoint = values.get("R2_ENDPOINT_URL") or ""
         bucket = values.get("R2_BUCKET") or ""
         region = values.get("R2_REGION") or ""
@@ -191,7 +211,7 @@ class R2ObjectStore(S3ObjectStore):
     def get(self, bucket: str, key: str) -> bytes:
         location = self.location(bucket, key)
         with self.operation():
-            return super().get(location["Bucket"], location["Key"])
+            return self._download(location["Bucket"], location["Key"])
 
 
 def qualification_state(settings: Settings) -> Path:
@@ -251,7 +271,15 @@ def bind_catalog(engine: Engine, namespace: str) -> None:
 def configured_store(settings: Settings) -> R2ObjectStore:
     state = qualification_state(settings)
     try:
-        config = R2Config.load()
+        account = os.environ.get("DATAOPS_R2_KEYCHAIN_ACCOUNT")
+        config = R2Config.load_keychain(account) if account else R2Config.load()
+        if (
+            os.environ.get("DATAOPS_LAKE_ENCRYPTION_KEY_VERSION") is not None
+            and not account
+        ):
+            raise ValueError(
+                "Encrypted R2 qualification requires Keychain credentials."
+            )
         return R2ObjectStore(
             config, config.client(), os.environ.get("DATAOPS_R2_NAMESPACE", ""), state
         )

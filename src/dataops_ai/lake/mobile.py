@@ -9,11 +9,12 @@ from uuid import uuid4
 
 from dataops_ai.health.contracts import HealthBatch
 from dataops_ai.lake.catalog import SchemaDrift
+from dataops_ai.lake.encryption import FORMAT, configured_envelope
 from dataops_ai.lake.mobile_metrics import domain_rows
 from dataops_ai.lake.operations import guarded_query
 from dataops_ai.lake.pipeline import _unpack, parquet
 from dataops_ai.lake.preflight import StorageUnavailable
-from dataops_ai.lake.storage import ObjectStore
+from dataops_ai.lake.storage import ObjectIntegrityError, ObjectStore
 
 MOBILE_SCHEMA = {
     "logical_id": "string",
@@ -124,9 +125,23 @@ class MobilePipeline:
         stores: Mapping[str, ObjectStore],
         guard: Callable[[], None],
     ) -> None:
+        self.envelope = configured_envelope()
         self.catalog = catalog
         self.stores = stores
         self.guard = guard
+
+    def _read(self, role: str, layer: str, key: str) -> list[dict[str, Any]]:
+        try:
+            payload = self.stores[role].get(layer, key)
+        except ObjectIntegrityError:
+            code = "CIPHERTEXT_INVALID" if self.envelope else "OBJECT_INTEGRITY_INVALID"
+            raise StorageUnavailable(code, "integrity") from None
+        if self.envelope is not None:
+            context = f"{layer}/{key.rsplit('/', 1)[0]}".encode()
+            payload = self.envelope.open(payload, context)
+        elif payload.startswith(FORMAT):
+            raise StorageUnavailable("ENCRYPTION_KEY_UNAVAILABLE", "encryption")
+        return _unpack(payload)
 
     def publish_bronze(self, batch: HealthBatch, start: int) -> bool:
         batch_hash = bronze_identity(batch)
@@ -155,7 +170,7 @@ class MobilePipeline:
                 key: str = obj["key"],
             ) -> tuple[list[dict[str, Any]], dict[str, int]]:
                 self.guard()
-                source_rows = _unpack(self.stores["silver"].get("bronze", key))
+                source_rows = self._read("silver", "bronze", key)
                 return source_rows, {"accepted": len(source_rows), "invalid": 0}
 
             published += self._publish(
@@ -195,7 +210,7 @@ class MobilePipeline:
                 )
                 self.guard()
                 prior_watermarks = watermarks.copy()
-                for row in _unpack(self.stores["gold"].get("silver", obj["key"])):
+                for row in self._read("gold", "silver", obj["key"]):
                     received += 1
                     if row["operation"] == "delete":
                         tombstone_events += 1
@@ -261,7 +276,7 @@ class MobilePipeline:
             return [
                 row
                 for obj in snapshots[-1]["objects"]
-                for row in _unpack(self.stores["analytics"].get("gold", obj["key"]))
+                for row in self._read("analytics", "gold", obj["key"])
             ]
 
         return guarded_query(self.guard, read)
@@ -283,11 +298,21 @@ class MobilePipeline:
         run_id = str(uuid4())
 
         def stage(_: int) -> tuple[list[dict[str, Any]], dict[str, int]]:
+            encrypted = self.envelope is not None
+            snapshots = self.catalog.published(dataset)
+            if snapshots and any(
+                obj.get("encrypted", False) != encrypted
+                for obj in snapshots[-1]["objects"]
+            ):
+                raise StorageUnavailable("ENCRYPTION_MODE_MISMATCH", "encryption")
             output, quality = build()
             self.guard()
             data = parquet(output, schema)
+            prefix = f"{dataset}/{partition}/{batch}"
+            if self.envelope is not None:
+                data = self.envelope.seal(data, f"{layer}/{prefix}".encode())
             digest = sha256(data).hexdigest()
-            key = f"{dataset}/{partition}/{batch}/{digest}.parquet"
+            key = f"{prefix}/{digest}.parquet"
             self.stores[layer].put(layer, key, data)
             objects = [
                 {
@@ -295,6 +320,7 @@ class MobilePipeline:
                     "key": key,
                     "sha256": digest,
                     "rows": len(output),
+                    "encrypted": encrypted,
                 }
             ]
             return objects, quality
