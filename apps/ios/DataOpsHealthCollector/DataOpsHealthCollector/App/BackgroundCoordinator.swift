@@ -26,7 +26,7 @@ final class BackgroundCoordinator: @unchecked Sendable {
     let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
     request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
     do { try BGTaskScheduler.shared.submit(request) } catch {
-      AppLogger.failure("background_schedule")
+      AppLogger.failure(.backgroundSchedule)
     }
   }
 

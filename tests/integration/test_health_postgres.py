@@ -1,16 +1,18 @@
 import json
 import os
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_hex
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, update
 
 from apps.api.main import create_app
 from dataops_ai.config.settings import Settings
+from dataops_ai.db.models import HealthDevice
 from dataops_ai.health.contracts import HealthBatch, payload_sha256
 from dataops_ai.lake.catalog import Catalog
 from dataops_ai.lake.mobile import MobilePipeline
@@ -202,6 +204,92 @@ def test_device_enrollment_idempotency_scope_and_revocation(
             headers={"Authorization": f"Bearer {first_token}"},
         )
         assert revoked.status_code == 401
+
+
+def test_expired_device_rejects_upload_until_operator_rotation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("dataops_ai.health.service.require_storage", lambda _: None)
+    config = settings()
+    database = create_engine(config.database_url, hide_parameters=True)
+    try:
+        with TestClient(create_app(config), base_url="http://127.0.0.1") as client:
+            device_id, expired = enroll(client, "Synthetic credential lifecycle")
+            device = UUID(device_id)
+            with database.begin() as connection:
+                connection.execute(
+                    update(HealthDevice)
+                    .where(HealthDevice.id == device)
+                    .values(
+                        credential_expires_at=datetime.now(UTC) - timedelta(seconds=1)
+                    )
+                )
+            body = batch(device_id, "offline-before-rotation", HALO_FIXTURE)
+            payload = body.model_dump_json(exclude_none=True)
+            headers = {
+                "Content-Type": "application/json",
+                "Idempotency-Key": body.batch_id,
+                "X-Payload-SHA256": payload_sha256(body),
+            }
+            unauthorized = {"Authorization": f"Bearer {expired}"}
+            rejected = client.post(
+                "/api/v1/health/batches",
+                content=payload,
+                headers={**headers, **unauthorized},
+            )
+            assert rejected.status_code == 401
+            rotation = client.post(
+                "/api/v1/health/devices/rotate",
+                json={"device_id": device_id},
+                headers=OPERATOR,
+            )
+            assert rotation.status_code == 200
+            current = rotation.json()
+            authorized = {"Authorization": f"Bearer {current['device_token']}"}
+            capabilities = client.get("/api/v1/health/capabilities", headers=authorized)
+            assert capabilities.status_code == 200
+            assert datetime.fromisoformat(
+                capabilities.json()["credential_expires_at"]
+            ) == (datetime.fromisoformat(current["credential_expires_at"]))
+            assert (
+                client.post(
+                    "/api/v1/health/devices/rotate",
+                    json={"device_id": device_id},
+                    headers=authorized,
+                ).status_code
+                == 401
+            )
+            assert (
+                client.post(
+                    "/api/v1/health/batches",
+                    content=payload,
+                    headers={**headers, **authorized},
+                ).status_code
+                == 201
+            )
+            assert (
+                client.post(
+                    "/api/v1/health/devices/revoke",
+                    json={"device_id": device_id},
+                    headers=OPERATOR,
+                ).status_code
+                == 204
+            )
+            assert (
+                client.post(
+                    "/api/v1/health/batches",
+                    content=payload,
+                    headers={**headers, **authorized},
+                ).status_code
+                == 401
+            )
+            assert (
+                expired not in caplog.text
+                and current["device_token"] not in caplog.text
+            )
+            assert payload not in caplog.text
+    finally:
+        database.dispose()
 
 
 def test_mobile_catalog_hides_interrupted_publication_and_recovers() -> None:

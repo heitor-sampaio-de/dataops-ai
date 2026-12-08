@@ -21,7 +21,7 @@ final class HealthKitStartup {
           }
           observers.append((provider, query))
         } catch {
-          AppLogger.failure("healthkit_observer_registration")
+          AppLogger.failure(.observerRegistration)
         }
       }
     }
@@ -49,7 +49,7 @@ final class HealthKitStartup {
           anchor = page.anchor
         }
       } catch {
-        AppLogger.failure("healthkit_observer_staging")
+        AppLogger.failure(.observerStaging)
       }
     }
     staging[metric] = task

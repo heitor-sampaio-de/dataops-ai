@@ -2,9 +2,9 @@
 
 ## Phase authorization
 
-**Phase 6.7-A local, read-only discovery and Phase 6.7-B.1 synthetic mobile
-integration are authorized.** Phase 6.7-B.2 and real personal-data ingestion
-require separate authorization.
+**Phase 6.7-A local read-only discovery, Phase 6.7-B.1 synthetic integration,
+and Phase 6.7-B.2 isolated mobile security are authorized.** Phase 6.7-B.3
+and real personal-data ingestion require separate authorization.
 
 - Before making changes, verify that the requested work belongs to the currently
   authorized phase.
@@ -38,7 +38,8 @@ require separate authorization.
   deletion handling remain pending. See the
   [Discovery implementation and evidence](phase-6.7-a-healthkit-discovery.md).
 - Phase 6.7-B.1 — [synthetic mobile/backend integration](phase-6.7-b1-mobile-integration.md).
-- Phase 6.7-B.2 — **NOT_STARTED**.
+- Phase 6.7-B.2 — [scoped mobile security qualification](phase-6.7-b2-mobile-security.md).
+- Phase 6.7-B.3 — **NOT_STARTED**.
 
 ## Planned phases
 
