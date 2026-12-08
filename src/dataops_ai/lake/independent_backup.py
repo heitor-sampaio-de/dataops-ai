@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 from base64 import b64decode, b64encode
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -40,6 +40,7 @@ ROLE = "arn:aws:sts::053598201002:assumed-role/dataops-ai-disaster-recovery-writ
 CHUNK = 4 * 1024 * 1024
 BYTE_LIMIT = 256 * 1024 * 1024
 OBJECT_LIMIT = 1024
+MAX_SINGLE_PUT = 64 * 1024 * 1024
 DAG: Final = "dataops_independent_backup"
 ARTIFACT_KEY = 2**32 - 1
 
@@ -124,10 +125,18 @@ def database_dump(settings: Settings, exported: str) -> Iterator[bytes]:
 
 
 class Destination:
-    def __init__(self, s3: Any, keys: RecoveryKeys, state: Path):
+    def __init__(
+        self,
+        s3: Any,
+        keys: RecoveryKeys,
+        state: Path,
+        *,
+        reconcile: Callable[[str, str], dict[str, Any]] | None = None,
+    ):
         self.s3 = s3
         self.keys = keys
         self.state = state
+        self.reconcile = reconcile
         self.bytes_written = 0
         self.object_count = 0
 
@@ -138,7 +147,8 @@ class Destination:
         if state.maintenance or state.circuit not in ("HEALTHY", "SUSPECT"):
             raise StorageUnavailable("BACKUP_DESTINATION_CIRCUIT_OPEN", "backup")
         if (
-            self.bytes_written + len(content) > BYTE_LIMIT
+            len(content) > MAX_SINGLE_PUT
+            or self.bytes_written + len(content) > BYTE_LIMIT
             or self.object_count >= OBJECT_LIMIT
         ):
             raise StorageUnavailable("BACKUP_RESOURCE_LIMIT", "backup")
@@ -160,7 +170,21 @@ class Destination:
             status = response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
             error_code = response.get("Error", {}).get("Code")
             if status == 412:
-                raise StorageUnavailable("BACKUP_RECEIPT_REQUIRED", "backup") from None
+                if self.reconcile is None:
+                    raise StorageUnavailable(
+                        "BACKUP_RECEIPT_REQUIRED", "backup"
+                    ) from None
+                original = self.reconcile(path, digest.hexdigest())
+                if (
+                    original.get("key") != path
+                    or not original.get("version")
+                    or original.get("sha256") != digest.hexdigest()
+                    or original.get("bytes") != len(content)
+                ):
+                    raise StorageUnavailable(
+                        "BACKUP_RECEIPT_INVALID", "backup"
+                    ) from None
+                return original
             code = (
                 "BACKUP_DESTINATION_DENIED"
                 if status in (401, 403)

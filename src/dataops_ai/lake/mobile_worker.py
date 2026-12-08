@@ -17,10 +17,13 @@ from dataops_ai.lake.mobile import MobilePipeline, bronze_identity
 from dataops_ai.lake.operations import require_storage, worker_slot
 from dataops_ai.lake.preflight import StorageUnavailable
 from dataops_ai.lake.r2 import bind_catalog, configured_store
-from dataops_ai.lake.storage import S3ObjectStore
+from dataops_ai.lake.restored_storage import RestoredStore
+from dataops_ai.lake.storage import ObjectStore, S3ObjectStore
 
 
-def _store(role: str) -> S3ObjectStore:
+def _store(role: str) -> ObjectStore:
+    if os.environ.get("DATAOPS_LAKE_BACKEND") == "restore":
+        return RestoredStore(Settings())
     import boto3
     from botocore.config import Config
 

@@ -100,6 +100,11 @@ def worker_slot() -> Iterator[None]:
 
 def require_storage(settings: Settings, *, record_failure: bool = True) -> None:
     backend = os.environ.get("DATAOPS_LAKE_BACKEND", "rustfs")
+    if backend == "restore":
+        from dataops_ai.lake.restored_storage import RestoredStore
+
+        RestoredStore(settings)
+        return
     if backend == "r2":
         from dataops_ai.lake.r2 import configured_store, qualification_state
 

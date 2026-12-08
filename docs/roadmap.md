@@ -137,3 +137,11 @@ synthetic data. See the [independent backup runbook](phase-6.7-b2-independent-pi
 for benchmark evidence, exact-version inventories and remaining limitations.
 The full isolated restore is still pending. Operational readiness is
 **NOT_READY**. Phase 6.7-B.3 is **NOT_STARTED**.
+
+## Phase 6.7-B.2.3 and B.2.4 — Independent disaster recovery
+
+Synthetic qualification complete. AWS exact-version restore and medallion
+reconciliation passed at 1,000, 10,000 and 100,000 records. A separate timed
+exercise recovered confirmed Incident Memory history and measured RPO and RTO.
+See [the recovery runbook and measured evidence](phase-6.7-b2-full-disaster-recovery.md).
+Operational readiness remains NOT_READY.
