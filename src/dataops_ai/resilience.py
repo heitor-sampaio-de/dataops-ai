@@ -16,7 +16,12 @@ HISTORY_LIMIT = 100
 TRANSIENT_LIMIT = 3
 TRANSIENT_WINDOW = timedelta(seconds=60)
 TRANSIENT_CODES = frozenset(
-    {"storage_probe_timeout", "RUSTFS_UNAVAILABLE", "R2_UNAVAILABLE"}
+    {
+        "storage_probe_timeout",
+        "RUSTFS_UNAVAILABLE",
+        "R2_UNAVAILABLE",
+        "BACKUP_DESTINATION_UNAVAILABLE",
+    }
 )
 
 

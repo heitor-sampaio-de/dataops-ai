@@ -13,6 +13,14 @@ from dataops_ai.lake.tools import LakeEvidence
 
 STORAGE_CODES = frozenset(
     {
+        "BACKUP_DATABASE_DUMP_FAILED",
+        "BACKUP_DESTINATION_CIRCUIT_OPEN",
+        "BACKUP_DESTINATION_DENIED",
+        "BACKUP_DESTINATION_UNAVAILABLE",
+        "BACKUP_SOURCE_CHECKSUM_INVALID",
+        "BACKUP_SOURCE_INVALID",
+        "BACKUP_RECEIPT_REQUIRED",
+        "RECOVERY_KEY_WRAP_FAILED",
         "volume_identity_unconfigured",
         "volume_unavailable",
         "mount_mismatch",

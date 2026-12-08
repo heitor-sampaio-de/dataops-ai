@@ -129,3 +129,11 @@ The dedicated AWS backup stack passed synthetic single-object storage and
 restore qualification. The full independent PostgreSQL and lake restore
 drill remains pending. See the [AWS DR runbook](phase-6.7-b2-aws-dr.md).
 Operational readiness remains **NOT_READY**. Phase 6.7-B.3 is **NOT_STARTED**.
+
+## Phase 6.7-B.2.2 — Automated independent backup
+
+The manual-only backup DAG and independent KMS recovery were qualified on
+synthetic data. See the [independent backup runbook](phase-6.7-b2-independent-pipeline.md)
+for benchmark evidence, exact-version inventories and remaining limitations.
+The full isolated restore is still pending. Operational readiness is
+**NOT_READY**. Phase 6.7-B.3 is **NOT_STARTED**.

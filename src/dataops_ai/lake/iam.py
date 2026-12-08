@@ -3,7 +3,7 @@
 from typing import Literal, TypedDict
 
 Identity = Literal[
-    "storage_admin", "bronze", "silver", "gold", "quarantine", "analytics"
+    "storage_admin", "bronze", "silver", "gold", "quarantine", "analytics", "backup"
 ]
 Bucket = Literal["bronze", "silver", "gold", "quarantine"]
 
@@ -15,6 +15,7 @@ READS: dict[Identity, tuple[Bucket, ...]] = {
     "gold": ("silver",),
     "quarantine": ("quarantine",),
     "analytics": ("gold",),
+    "backup": BUCKETS,
 }
 WRITES: dict[Identity, tuple[Bucket, ...]] = {
     "storage_admin": (),
@@ -23,6 +24,7 @@ WRITES: dict[Identity, tuple[Bucket, ...]] = {
     "gold": ("gold",),
     "quarantine": ("quarantine",),
     "analytics": (),
+    "backup": (),
 }
 
 

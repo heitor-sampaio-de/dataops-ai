@@ -76,6 +76,36 @@ Resources:
                 kms:ViaService: !Sub s3.${AWS::Region}.${AWS::URLSuffix}
               StringLike:
                 kms:EncryptionContext:aws:s3:arn: !Sub 'arn:${AWS::Partition}:s3:::dataops-ai-dr-${AWS::AccountId}-${AWS::Region}/snapshots/*'
+          - Sid: DirectSyntheticApplicationKeyEncrypt
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:Encrypt
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-writer
+                kms:EncryptionContext:Project: DataOpsAI
+                kms:EncryptionContext:Workload: DisasterRecovery
+                kms:EncryptionContext:Purpose: ApplicationKeyWrapping
+                kms:EncryptionContext:Environment: synthetic
+              ForAllValues:StringEquals:
+                kms:EncryptionContextKeys: [Project, Workload, Purpose, Environment]
+          - Sid: DirectSyntheticApplicationKeyDecrypt
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:Decrypt
+            Resource: '*'
+            Condition:
+              StringEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-restore
+                kms:EncryptionContext:Project: DataOpsAI
+                kms:EncryptionContext:Workload: DisasterRecovery
+                kms:EncryptionContext:Purpose: ApplicationKeyWrapping
+                kms:EncryptionContext:Environment: synthetic
+              ForAllValues:StringEquals:
+                kms:EncryptionContextKeys: [Project, Workload, Purpose, Environment]
   BackupBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -181,6 +211,17 @@ Resources:
                     kms:ViaService: !Sub s3.${AWS::Region}.${AWS::URLSuffix}
                   StringLike:
                     kms:EncryptionContext:aws:s3:arn: !Sub '${BackupBucket.Arn}/snapshots/*'
+              - Effect: Allow
+                Action: kms:Encrypt
+                Resource: !GetAtt BackupKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:Project: DataOpsAI
+                    kms:EncryptionContext:Workload: DisasterRecovery
+                    kms:EncryptionContext:Purpose: ApplicationKeyWrapping
+                    kms:EncryptionContext:Environment: synthetic
+                  ForAllValues:StringEquals:
+                    kms:EncryptionContextKeys: [Project, Workload, Purpose, Environment]
   BackupReader:
     Type: AWS::IAM::Role
     Properties:
@@ -218,6 +259,17 @@ Resources:
                     kms:ViaService: !Sub s3.${AWS::Region}.${AWS::URLSuffix}
                   StringLike:
                     kms:EncryptionContext:aws:s3:arn: !Sub '${BackupBucket.Arn}/snapshots/*'
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !GetAtt BackupKey.Arn
+                Condition:
+                  StringEquals:
+                    kms:EncryptionContext:Project: DataOpsAI
+                    kms:EncryptionContext:Workload: DisasterRecovery
+                    kms:EncryptionContext:Purpose: ApplicationKeyWrapping
+                    kms:EncryptionContext:Environment: synthetic
+                  ForAllValues:StringEquals:
+                    kms:EncryptionContextKeys: [Project, Workload, Purpose, Environment]
   Budget:
     Type: AWS::Budgets::Budget
     Properties:

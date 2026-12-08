@@ -10,6 +10,7 @@ from dataops_ai.playground.tools import DagName, Identifier
 Status = Literal["PENDING", "RUNNING", "COMPLETED", "PARTIAL", "FAILED"]
 Confidence = Literal["HIGH", "MEDIUM", "LOW"]
 LakeDag = Literal[
+    "dataops_independent_backup",
     "personal_health_ingestion",
     "personal_health_silver",
     "personal_health_gold",
