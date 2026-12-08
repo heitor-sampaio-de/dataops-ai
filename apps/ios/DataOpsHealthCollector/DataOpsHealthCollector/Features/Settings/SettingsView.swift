@@ -37,6 +37,14 @@ struct SettingsView: View {
           model.enrollmentUnavailableReason != nil)
         if let reason = model.enrollmentUnavailableReason { Text(reason).font(.footnote) }
         Text(model.enrollmentState).foregroundStyle(.secondary)
+        if model.canReplaceCredential {
+          SecureField("Operator-issued replacement credential", text: $model.replacementCredential)
+            .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+          Button("Verify and replace credential") {
+            Task { await model.installReplacementCredential() }
+          }
+          .disabled(model.replacementCredential.isEmpty)
+        }
       }
       Section("Collection") {
         LabeledContent("HealthKit", value: model.healthKitAvailability)
@@ -44,7 +52,7 @@ struct SettingsView: View {
           .accessibilityIdentifier("realHealthKitToggle")
         Toggle("Synthetic demo mode", isOn: .constant(true)).disabled(true)
         Text(
-          "Real permissions, queries, and personal-data transmission are fail-closed in Phase 6.6."
+          "Production collection and upload are disabled. Local Discovery uses a separate read-only store."
         ).font(.footnote).foregroundStyle(.secondary)
       }
       Section("Privacy and retention") {

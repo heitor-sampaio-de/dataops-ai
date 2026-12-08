@@ -92,15 +92,7 @@ struct HealthKitProvider: HealthDataProviding {
       throw HealthKitProviderError.unavailable
     }
     let query = HKObserverQuery(sampleType: type, predicate: nil) { _, complete, error in
-      guard error == nil else {
-        complete()
-        return
-      }
-      let completion = ObserverCompletion(callback: complete)
-      Task {
-        await onChange()
-        completion.callback()
-      }
+      Self.deliverObserverEvent(failed: error != nil, onChange: onChange, completion: complete)
     }
     store.execute(query)
     do { try await store.enableBackgroundDelivery(for: type, frequency: metric.frequency) } catch {
@@ -108,6 +100,21 @@ struct HealthKitProvider: HealthDataProviding {
       throw error
     }
     return query
+  }
+
+  static func deliverObserverEvent(
+    failed: Bool, onChange: @escaping @Sendable () async -> Void,
+    completion: @escaping HKObserverQueryCompletionHandler
+  ) {
+    guard !failed else {
+      completion()
+      return
+    }
+    let completion = ObserverCompletion(callback: completion)
+    Task {
+      defer { completion.callback() }
+      await onChange()
+    }
   }
 
   private func normalize(_ sample: HKSample) -> CanonicalRecord? {

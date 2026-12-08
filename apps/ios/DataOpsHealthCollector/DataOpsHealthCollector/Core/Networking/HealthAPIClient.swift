@@ -6,11 +6,19 @@ struct HealthAPIClient: NetworkTransporting {
 
   init(
     baseURL: URL,
-    session: URLSession = URLSession(
-      configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+    session: URLSession = HealthAPIClient.privateSession()
   ) {
     self.baseURL = baseURL
     self.session = session
+  }
+
+  static func privateSession() -> URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpShouldSetCookies = false
+    configuration.httpCookieStorage = nil
+    configuration.urlCredentialStorage = nil
+    configuration.urlCache = nil
+    return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
   }
 
   func submit(batch: CanonicalBatch, credential: String) async throws -> BatchAcknowledgement {
@@ -37,6 +45,26 @@ struct HealthAPIClient: NetworkTransporting {
     request.timeoutInterval = 15
     request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization")
     return try await decode(request, as: BackendCapabilities.self)
+  }
+
+  func verifyReplacement(_ candidate: String, for deviceID: String) async throws
+    -> BackendCapabilities
+  {
+    guard Self.matchesCredential(candidate, deviceID: deviceID) else {
+      throw APIError.invalidResponse
+    }
+    let result = try await capabilities(credential: candidate)
+    guard result.syntheticOnly, !result.realHealthkitEnabled,
+      result.schemaVersions.contains(AppConfiguration.schemaVersion)
+    else { throw APIError.invalidResponse }
+    return result
+  }
+
+  static func matchesCredential(_ candidate: String, deviceID: String) -> Bool {
+    guard let id = UUID(uuidString: deviceID) else { return false }
+    let prefix = "dhc_\(id.uuidString.lowercased())_"
+    return candidate.hasPrefix(prefix)
+      && candidate.dropFirst(prefix.count).wholeMatch(of: /[A-Za-z0-9_-]{32,128}/) != nil
   }
 
   func probe() async throws {
@@ -83,6 +111,12 @@ struct HealthAPIClient: NetworkTransporting {
     }
     let (data, response) = try await CollectorNetwork.shared.send(request, using: session)
     guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+    if http.statusCode == 429 || http.statusCode == 503,
+      let date = Self.retryDeadline(http.value(forHTTPHeaderField: "Retry-After"))
+    {
+      throw APIError.retryAfter(date)
+    }
+    if http.statusCode == 429 { throw APIError.retryAfter(Date().addingTimeInterval(60)) }
     guard (200..<300).contains(http.statusCode) else { throw APIError.status(http.statusCode) }
     let decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .custom { decoder in
@@ -98,6 +132,16 @@ struct HealthAPIClient: NetworkTransporting {
     }
     return try decoder.decode(type, from: data)
   }
+
+  static func retryDeadline(_ value: String?, now: Date = Date()) -> Date? {
+    guard let value = value?.trimmingCharacters(in: .whitespaces) else { return nil }
+    if let seconds = Int(value), seconds >= 0 { return now.addingTimeInterval(Double(seconds)) }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.timeZone = TimeZone(secondsFromGMT: 0)
+    formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss 'GMT'"
+    return formatter.date(from: value).map { max(now, $0) }
+  }
 }
 
 struct LakeStatus: Decodable, Sendable {
@@ -105,7 +149,7 @@ struct LakeStatus: Decodable, Sendable {
   let freshness: [String: Date]
 }
 
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+final class NoRedirects: NSObject, URLSessionTaskDelegate {
   func urlSession(
     _ session: URLSession,
     task: URLSessionTask,
@@ -146,11 +190,13 @@ struct EnrollmentResult: Decodable, Sendable {
 enum APIError: LocalizedError {
   case networkBlocked
   case invalidResponse
+  case retryAfter(Date)
   case status(Int)
   var errorDescription: String? {
     switch self {
     case .networkBlocked: "Network access is disabled outside Synthetic Mode."
     case .invalidResponse: "The backend returned an invalid response."
+    case .retryAfter: "The backend requested a retry delay."
     case .status(let code): "The backend rejected the request (HTTP \(code))."
     }
   }

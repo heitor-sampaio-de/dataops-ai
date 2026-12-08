@@ -290,5 +290,6 @@ async def capabilities(
         "max_batch_records": runtime.settings.health_batch_max_records,
         "synthetic_only": True,
         "real_healthkit_enabled": False,
+        "credential_expires_at": device.credential_expires_at.isoformat(),
         "operations": ["upsert", "delete"],
     }

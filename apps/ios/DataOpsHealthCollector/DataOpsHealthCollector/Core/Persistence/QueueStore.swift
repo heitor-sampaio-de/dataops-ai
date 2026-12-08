@@ -8,6 +8,9 @@ enum QueueState: String, Codable, Sendable {
   case retryScheduled = "RETRY_SCHEDULED"
   case failed = "FAILED"
   case quarantined = "QUARANTINED"
+  case authenticationRequired = "AUTH_REQUIRED"
+  case securityHold = "SECURITY_HOLD"
+  case serverBackoff = "SERVER_BACKOFF"
 }
 
 struct QueueItem: Identifiable, Sendable {
@@ -54,15 +57,22 @@ actor QueueStore {
     decoder = JSONDecoder()
     decoder.dateDecodingStrategy = .iso8601
     let target = try url ?? Self.defaultURL(storage)
+    let protection =
+      storage == .healthKit
+      ? SQLITE_OPEN_FILEPROTECTION_COMPLETE
+      : SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION
     if sqlite3_open_v2(
-      target.path, &database, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+      target.path, &database,
+      SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | protection,
       nil) != SQLITE_OK
     {
       throw QueueError.open
     }
     guard
       sqlite3_exec(
-        database, "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;", nil,
+        database,
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;",
+        nil,
         nil, nil) == SQLITE_OK
     else { throw QueueError.statement("Unable to configure queue") }
     guard
@@ -139,7 +149,7 @@ actor QueueStore {
   func nextBatch(now: Date = Date()) throws -> QueueItem? {
     var statement: OpaquePointer?
     try prepare(
-      "SELECT batch_id,payload,state,attempts,retry_at,created_at FROM queue WHERE state='PENDING' OR (state='RETRY_SCHEDULED' AND retry_at<=?) ORDER BY created_at LIMIT 1",
+      "SELECT batch_id,payload,state,attempts,retry_at,created_at FROM queue WHERE (state='PENDING' OR (state IN ('RETRY_SCHEDULED','SERVER_BACKOFF') AND retry_at<=?1)) AND NOT EXISTS (SELECT 1 FROM queue WHERE state='SERVER_BACKOFF' AND retry_at>?1) ORDER BY created_at LIMIT 1",
       &statement)
     defer { sqlite3_finalize(statement) }
     sqlite3_bind_double(statement, 1, now.timeIntervalSince1970)
@@ -148,7 +158,8 @@ actor QueueStore {
   }
 
   func markInFlight(_ id: String) throws {
-    try transition(id, from: ["PENDING", "RETRY_SCHEDULED"], to: "IN_FLIGHT", retryAt: nil)
+    try transition(
+      id, from: ["PENDING", "RETRY_SCHEDULED", "SERVER_BACKOFF"], to: "IN_FLIGHT", retryAt: nil)
   }
   func acknowledge(_ id: String) throws {
     try transition(id, from: ["IN_FLIGHT"], to: "ACKNOWLEDGED", retryAt: nil)
@@ -159,12 +170,40 @@ actor QueueStore {
   }
 
   func retryPending() throws {
-    try execute("UPDATE queue SET retry_at=0 WHERE state='RETRY_SCHEDULED'")
+    try execute(
+      "UPDATE queue SET state='RETRY_SCHEDULED',retry_at=0 WHERE state IN ('RETRY_SCHEDULED','SECURITY_HOLD')"
+    )
+  }
+
+  func hold(_ id: String, state: QueueState) throws {
+    try transition(id, from: ["IN_FLIGHT"], to: state.rawValue, retryAt: nil)
+  }
+
+  func hasHold(_ state: QueueState) throws -> Bool {
+    var statement: OpaquePointer?
+    try prepare("SELECT 1 FROM queue WHERE state=? LIMIT 1", &statement)
+    defer { sqlite3_finalize(statement) }
+    bind(state.rawValue, index: 1, statement: statement)
+    switch sqlite3_step(statement) {
+    case SQLITE_ROW: return true
+    case SQLITE_DONE: return false
+    default: throw QueueError.statement("Unable to verify upload hold")
+    }
+  }
+
+  func resumeAuthenticatedQueue() throws {
+    try execute("UPDATE queue SET state='PENDING',retry_at=NULL WHERE state='AUTH_REQUIRED'")
+  }
+
+  func deferForServer(_ id: String, until: Date) throws {
+    try transition(id, from: ["IN_FLIGHT"], to: QueueState.serverBackoff.rawValue, retryAt: until)
   }
 
   func nextRetryDate() throws -> Date? {
     var statement: OpaquePointer?
-    try prepare("SELECT MIN(retry_at) FROM queue WHERE state='RETRY_SCHEDULED'", &statement)
+    try prepare(
+      "SELECT COALESCE(MAX(CASE WHEN state='SERVER_BACKOFF' THEN retry_at END),MIN(retry_at)) FROM queue WHERE state IN ('RETRY_SCHEDULED','SERVER_BACKOFF')",
+      &statement)
     defer { sqlite3_finalize(statement) }
     guard sqlite3_step(statement) == SQLITE_ROW,
       sqlite3_column_type(statement, 0) != SQLITE_NULL
@@ -212,7 +251,19 @@ actor QueueStore {
     )
   }
   func removeAll() throws {
-    try execute("BEGIN IMMEDIATE; DELETE FROM queue; DELETE FROM anchors; COMMIT;")
+    try execute("BEGIN IMMEDIATE")
+    do {
+      try execute("DELETE FROM queue; DELETE FROM anchors;")
+      try execute("COMMIT")
+    } catch {
+      try? execute("ROLLBACK")
+      throw error
+    }
+    var checkpoint: OpaquePointer?
+    try prepare("PRAGMA wal_checkpoint(TRUNCATE)", &checkpoint)
+    defer { sqlite3_finalize(checkpoint) }
+    guard sqlite3_step(checkpoint) == SQLITE_ROW, sqlite3_column_int(checkpoint, 0) == 0
+    else { throw QueueError.statement("queue cleanup incomplete") }
   }
 
   private func pendingRecordCount() throws -> Int {

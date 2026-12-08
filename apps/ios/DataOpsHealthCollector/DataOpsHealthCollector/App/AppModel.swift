@@ -7,6 +7,7 @@ final class AppModel: ObservableObject {
   @Published var snapshot = SyncSnapshot()
   @Published var activity: [QueueItem] = []
   @Published var enrollmentCode = ""
+  @Published var replacementCredential = ""
   @Published var backendURLText = AppConfiguration.load().backendURL.absoluteString
   @Published var enrollmentState = "Not enrolled"
   @Published var healthKitAvailability = "Checking"
@@ -71,10 +72,15 @@ final class AppModel: ObservableObject {
     return enrollmentCode.isEmpty ? "Enter a single-use enrollment code." : nil
   }
 
+  var canReplaceCredential: Bool {
+    mode.allowsNetwork && !changingMode && !isWorking && queue != nil
+      && UserDefaults.standard.string(forKey: "deviceID") != nil
+  }
+
   init() {
     do { queue = try QueueStore() } catch {
       snapshot.phase = .failed
-      snapshot.lastError = error.localizedDescription
+      snapshot.lastError = "Protected queue storage is unavailable."
     }
     Task { await restore() }
     network.pathUpdateHandler = { [weak self] path in
@@ -117,23 +123,53 @@ final class AppModel: ObservableObject {
     }
     isWorking = true
     defer { isWorking = false }
+    let code = enrollmentCode
+    enrollmentCode = ""
     do {
       let result = try await HealthAPIClient(baseURL: url).enroll(
-        code: enrollmentCode, displayName: "DataOps Health Collector")
-      guard result.syntheticOnly else { throw APIError.invalidResponse }
-      try await keychain.saveCredential(result.deviceToken)
+        code: code, displayName: "DataOps Health Collector")
+      guard result.syntheticOnly,
+        HealthAPIClient.matchesCredential(result.deviceToken, deviceID: result.deviceID.uuidString)
+      else { throw APIError.invalidResponse }
+      try await keychain.saveCredential(result.deviceToken, expiresAt: result.credentialExpiresAt)
       let deviceID = result.deviceID.uuidString.lowercased()
       UserDefaults.standard.set(deviceID, forKey: "deviceID")
       configuration.backendURL = url
       configuration.save()
-      enrollmentCode = ""
       enrollmentState = "Enrolled (synthetic only)"
       configureEngine(deviceID: deviceID, queue: queue)
       if automaticSync { await runSync(.syntheticEvent, refreshStatus: false) }
     } catch {
       snapshot.phase = .failed
-      snapshot.lastError = error.localizedDescription
+      snapshot.lastError = "Enrollment failed. Check the backend and request a new enrollment code."
       enrollmentState = "Enrollment failed"
+    }
+  }
+
+  func installReplacementCredential() async {
+    guard canReplaceCredential, let queue,
+      let deviceID = UserDefaults.standard.string(forKey: "deviceID"),
+      let origin = UserDefaults.standard.string(forKey: "backendURL").flatMap(
+        AppConfiguration.backendURL),
+      origin == configuration.backendURL
+    else { return }
+    let candidate = replacementCredential.trimmingCharacters(in: .whitespacesAndNewlines)
+    replacementCredential = ""
+    isWorking = true
+    defer { isWorking = false }
+    do {
+      let capabilities = try await HealthAPIClient(baseURL: origin)
+        .verifyReplacement(candidate, for: deviceID)
+      guard let expiration = capabilities.credentialExpiresAt else {
+        throw APIError.invalidResponse
+      }
+      try await keychain.saveCredential(candidate, expiresAt: expiration)
+      try await queue.resumeAuthenticatedQueue()
+      configureEngine(deviceID: deviceID, queue: queue)
+      snapshot = await engine?.current() ?? SyncSnapshot()
+      enrollmentState = "Replacement stored. Retry the queue to resume."
+    } catch {
+      snapshot.lastError = "Replacement rejected. Request a current credential for this device."
     }
   }
 
@@ -194,10 +230,12 @@ final class AppModel: ObservableObject {
     if let queue { activity = (try? await queue.recent()) ?? [] }
     if refreshStatus && !Task.isCancelled { await checkConnectivity() }
     let nextRetry = try? await queue?.nextRetryDate()
+    let hold = (try? await queue?.hasHold(.securityHold)) ?? true
     isWorking = false
     guard mode.allowsNetwork, !changingMode else { return }
-    if automaticSync && snapshot.queueDepth > 0 { BackgroundCoordinator.shared.schedule() }
     retryWake?.cancel()
+    guard snapshot.phase != .waitingForEnrollment, !hold else { return }
+    if automaticSync && snapshot.queueDepth > 0 { BackgroundCoordinator.shared.schedule() }
     if automaticSync, lastNetworkAvailable, let nextRetry, nextRetry > Date() {
       retryWake = Task { [weak self] in
         do {
@@ -230,7 +268,10 @@ final class AppModel: ObservableObject {
       connectivity = engine == nil ? "Not enrolled" : "Not verified"
       return
     }
-    guard engine != nil, let credential = try? await keychain.credential() else {
+    guard engine != nil, (try? await queue?.hasHold(.authenticationRequired)) == false,
+      (try? await queue?.hasHold(.securityHold)) == false,
+      let credential = try? await keychain.credential()
+    else {
       connectivity = "Not enrolled"
       return
     }
@@ -294,7 +335,7 @@ final class AppModel: ObservableObject {
       serverBatchStatus = nil
       snapshot = SyncSnapshot()
       enrollmentState = "Local credential removed; server revocation requires an operator."
-    } catch { snapshot.lastError = error.localizedDescription }
+    } catch { snapshot.lastError = "Local removal is incomplete. Retry before enrolling again." }
   }
 
   private func configureEngine(deviceID: String, queue: QueueStore) {

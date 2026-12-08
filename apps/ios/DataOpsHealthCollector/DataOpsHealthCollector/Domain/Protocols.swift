@@ -40,6 +40,7 @@ struct BackendCapabilities: Codable, Sendable {
   let syntheticOnly: Bool
   let realHealthkitEnabled: Bool
   let operations: [String]
+  var credentialExpiresAt: Date? = nil
 
   enum CodingKeys: String, CodingKey {
     case schemaVersions = "schema_versions"
@@ -47,5 +48,6 @@ struct BackendCapabilities: Codable, Sendable {
     case syntheticOnly = "synthetic_only"
     case realHealthkitEnabled = "real_healthkit_enabled"
     case operations
+    case credentialExpiresAt = "credential_expires_at"
   }
 }
