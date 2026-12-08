@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Proposal only. Independent backup account S3 and KMS.
+Description: DataOps AI independent synthetic DR with scoped roles, retained storage and keys.
 Parameters:
   WriterPrincipal:
     Type: String
@@ -11,7 +11,7 @@ Parameters:
     Type: String
   MonthlyBudgetUSD:
     Type: Number
-    Default: 10
+    Default: 5
     MinValue: 1
 Resources:
   BackupKey:
@@ -20,20 +20,72 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       EnableKeyRotation: true
+      Tags:
+        - {Key: Project, Value: DataOpsAI}
+        - {Key: Environment, Value: qualification}
+        - {Key: Phase, Value: 6.7-B.2.1}
       PendingWindowInDays: 30
       KeyPolicy:
         Version: '2012-10-17'
         Statement:
-          - Effect: Allow
+          - Sid: DeploymentKeyAdministration
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-deployment
+            Action:
+              - kms:DescribeKey
+              - kms:GetKeyPolicy
+              - kms:PutKeyPolicy
+              - kms:EnableKeyRotation
+              - kms:GetKeyRotationStatus
+              - kms:ListResourceTags
+              - kms:TagResource
+            Resource: '*'
+          - Sid: RootBreakGlassPolicyRecovery
+            Effect: Allow
             Principal:
               AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
-            Action: kms:*
+            Action: [kms:DescribeKey, kms:GetKeyPolicy, kms:PutKeyPolicy]
             Resource: '*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+          - Sid: S3WriterOnly
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:GenerateDataKey
+            Resource: '*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-writer
+              StringEquals:
+                kms:ViaService: !Sub s3.${AWS::Region}.${AWS::URLSuffix}
+              StringLike:
+                kms:EncryptionContext:aws:s3:arn: !Sub 'arn:${AWS::Partition}:s3:::dataops-ai-dr-${AWS::AccountId}-${AWS::Region}/snapshots/*'
+          - Sid: S3RestoreOnly
+            Effect: Allow
+            Principal:
+              AWS: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:root
+            Action: kms:Decrypt
+            Resource: '*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AWS::StackName}-restore
+              StringEquals:
+                kms:ViaService: !Sub s3.${AWS::Region}.${AWS::URLSuffix}
+              StringLike:
+                kms:EncryptionContext:aws:s3:arn: !Sub 'arn:${AWS::Partition}:s3:::dataops-ai-dr-${AWS::AccountId}-${AWS::Region}/snapshots/*'
   BackupBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
+      BucketName: !Sub dataops-ai-dr-${AWS::AccountId}-${AWS::Region}
+      Tags:
+        - {Key: Project, Value: DataOpsAI}
+        - {Key: Environment, Value: qualification}
+        - {Key: Phase, Value: 6.7-B.2.1}
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         IgnorePublicAcls: true
@@ -82,9 +134,30 @@ Resources:
             Condition:
               StringNotEquals:
                 s3:x-amz-server-side-encryption-aws-kms-key-id: !GetAtt BackupKey.Arn
+          - Sid: RequireKMS
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${BackupBucket.Arn}/*'
+            Condition:
+              StringNotEquals:
+                s3:x-amz-server-side-encryption: aws:kms
+          - Sid: RequireNewSnapshotKey
+            Effect: Deny
+            Principal: '*'
+            Action: s3:PutObject
+            Resource: !Sub '${BackupBucket.Arn}/snapshots/*'
+            Condition:
+              StringNotEquals:
+                s3:if-none-match: '*'
   BackupWriter:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: !Sub ${AWS::StackName}-writer
+      Tags:
+        - {Key: Project, Value: DataOpsAI}
+        - {Key: Environment, Value: qualification}
+        - {Key: Phase, Value: 6.7-B.2.1}
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -111,6 +184,11 @@ Resources:
   BackupReader:
     Type: AWS::IAM::Role
     Properties:
+      RoleName: !Sub ${AWS::StackName}-restore
+      Tags:
+        - {Key: Project, Value: DataOpsAI}
+        - {Key: Environment, Value: qualification}
+        - {Key: Phase, Value: 6.7-B.2.1}
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -130,7 +208,7 @@ Resources:
                   StringLike:
                     s3:prefix: 'snapshots/*'
               - Effect: Allow
-                Action: s3:GetObjectVersion
+                Action: [s3:GetObjectVersion, s3:GetObjectRetention]
                 Resource: !Sub '${BackupBucket.Arn}/snapshots/*'
               - Effect: Allow
                 Action: kms:Decrypt
@@ -144,16 +222,21 @@ Resources:
     Type: AWS::Budgets::Budget
     Properties:
       Budget:
+        BudgetName: dataops-ai-disaster-recovery-monthly-alert
         BudgetType: COST
         TimeUnit: MONTHLY
         BudgetLimit:
           Amount: !Ref MonthlyBudgetUSD
           Unit: USD
+      ResourceTags:
+        - {Key: Project, Value: DataOpsAI}
+        - {Key: Environment, Value: qualification}
+        - {Key: Phase, Value: 6.7-B.2.1}
       NotificationsWithSubscribers:
         - Notification:
             NotificationType: ACTUAL
             ComparisonOperator: GREATER_THAN
-            Threshold: 80
+            Threshold: 100
             ThresholdType: PERCENTAGE
           Subscribers:
             - SubscriptionType: EMAIL

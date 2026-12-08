@@ -122,3 +122,10 @@ handling are tracked in the [security and recovery qualification](phase-6.7-b2-s
 The independent AWS backup stack remains a proposal. R2 rotation, production
 permission qualification, independent restore and cold boot remain open.
 Operational readiness is **NOT_READY**. Phase 6.7-B.3 is **NOT_STARTED**.
+
+## Phase 6.7-B.2.1 — Independent AWS DR storage
+
+The dedicated AWS backup stack passed synthetic single-object storage and
+restore qualification. The full independent PostgreSQL and lake restore
+drill remains pending. See the [AWS DR runbook](phase-6.7-b2-aws-dr.md).
+Operational readiness remains **NOT_READY**. Phase 6.7-B.3 is **NOT_STARTED**.
