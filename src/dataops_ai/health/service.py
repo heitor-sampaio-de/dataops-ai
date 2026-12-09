@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -311,6 +311,15 @@ class HealthService:
                 return prior
             if not self.settings.lake_enabled:
                 raise StorageUnavailable("lake_disabled", "external")
+            if self.settings.lake_storage_profile == "internal-synthetic":
+                await connection.execute(text("SELECT pg_advisory_xact_lock(66006002)"))
+                count = await connection.scalar(
+                    select(func.count()).select_from(HealthBatchRecord)
+                )
+                if count is None or count >= 32:
+                    raise BatchRejected(
+                        "Synthetic qualification batch budget exceeded."
+                    )
             await asyncio.to_thread(require_storage, self.settings)
             payload = await asyncio.to_thread(protect_batch, batch, payload)
             accepted_at = datetime.now(UTC)

@@ -241,7 +241,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 def create_stable_app() -> FastAPI:
     # The persistent launcher targets this app. Only the disposable entry
     # point supplies an explicitly enabled mobile-ingestion configuration.
-    return create_app(Settings(health_ingestion_enabled=False))
+    return create_app(
+        Settings(health_ingestion_enabled=False, lake_storage_profile="external")
+    )
 
 
 app = create_stable_app()

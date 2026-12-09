@@ -50,10 +50,10 @@ removes only the approved qualification endpoint and stops its isolated
 backend.
 
 MacBook handoff after the operator supplies the verified HTTPS endpoint
-and an approved Git ref containing the exact candidate:
+and the published qualification ref:
 
 1. Fetch that ref and check out
-   `cba2e049ffae0e0212000dbe5a6fd034aaca4db8` in an isolated worktree.
+   the exact published qualification SHA in an isolated worktree.
    Verify with `git rev-parse HEAD`.
 2. Open `apps/ios/DataOpsHealthCollector/DataOpsHealthCollector.xcodeproj`
    in full Xcode, select scheme `DataOpsHealthCollector`, the approved
@@ -76,22 +76,40 @@ and an approved Git ref containing the exact candidate:
 
 ## Handoff gate
 
-The unmodified preflight rejected the actual internal APFS volume as
-`unsupported_volume` even with its correct UUID. The previous local harness
-result remains synthetic evidence. Its volume-identity substitution is
-excluded from the physical-device backend. No qualification route was
-advertised and no enrollment code was generated. The installed Tailscale
-CLI supports separate Services. The stable endpoint remains tailnet-only,
-proxied to loopback port 8000.
+The external preflight rejected the real internal APFS volume in 108.6 ms.
+The explicit `internal-synthetic` profile now validates the internal Data
+volume UUID, APFS, FileVault and encryption using diskutil. It requires a
+dedicated owner-only internal directory, authenticated loopback API, a
+named disposable PostgreSQL database and synthetic ingestion. The stable app
+selects external mode explicitly. There is no automatic provider fallback.
 
-Once a supported qualifying volume or a separately approved internal
-synthetic storage configuration is available, start the disposable backend,
-verify local readiness and private TLS with hostname validation, and check
-denial from unauthorized clients. Issue one short-lived enrollment code to
-the operator through the authenticated route. After testing, revoke the
-device through that route, remove only the qualification Tailscale Service,
-stop the disposable services, and reconfirm the stable Serve and Funnel
-configurations plus all 12 security checks.
+The internal profile requires an owner-only
+`/private/tmp/dataops-internal-qualification-<16 lowercase hex digits>`
+with `objects`, `query-tmp` and an isolated circuit state at `state`.
+The preflight checks the disk floor, rejects symlinks and other devices,
+and blocks further processing above 512 MiB or 20,000 entries in the two
+storage directories. The isolated API permits at most 32 new batches
+and continues to honor acknowledged replays. Use a loopback-only RustFS
+TLS endpoint separate from the standard RustFS port. Stop the isolated
+run if it reaches a budget. The 512 MiB check is a preflight threshold,
+not a filesystem quota.
+
+Live checks using the unmodified profile guards returned authenticated
+HTTP 200 readiness in 412.2 ms and HTTP 401 for anonymous and invalid
+credentials. One-time synthetic enrollment succeeded once, replay returned
+401, and the test identity was revoked. RustFS, PostgreSQL and Ollama were
+isolated on loopback, with an initialized disposable Airflow catalog.
+The host rejected Tailscale Service advertisement because the stable
+node is untagged. The stable route and Funnel configuration remain unchanged.
+Physical-device handoff requires a separate tagged service host or separately
+authorized tailnet configuration that can provide the required HTTPS hostname.
+
+Once the private route is verified, issue a fresh one-time enrollment code
+via the authenticated operator API. Deliver it only to the operator via a
+private local channel. After testing, revoke the disposable device, remove
+only the qualification HTTPS service, stop the isolated API, Airflow, Ollama,
+PostgreSQL and RustFS, then reconfirm stable Serve, Funnel and all 12 controls.
+Preserve evidence separately from temporary credentials.
 
 ## Scope boundaries
 

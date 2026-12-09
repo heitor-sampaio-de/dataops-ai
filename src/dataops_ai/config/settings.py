@@ -1,12 +1,14 @@
 from ipaddress import ip_address
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+
+INTERNAL_SYNTHETIC_DB = "dataops_internal_qualification"
 
 
 class Settings(BaseSettings):
@@ -48,6 +50,7 @@ class Settings(BaseSettings):
     store_agent_runs: bool = False
     lake_enabled: bool = False
     lake_volume_uuid: UUID | None = None
+    lake_storage_profile: Literal["external", "internal-synthetic"] = "external"
     lake_mount: Path = Path("/Volumes/DataOpsLake")
     health_ingestion_enabled: bool = False
     health_synthetic_only: bool = True
@@ -96,6 +99,25 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Phase 6.6 health ingestion must remain synthetic-only."
                 )
+        if self.lake_storage_profile == "internal-synthetic" and (
+            self.db_name != INTERNAL_SYNTHETIC_DB
+            or self.db_host != "127.0.0.1"
+            or not 1024 < self.db_port <= 65535
+            or self.db_port == 5432
+            or self.api_host != "127.0.0.1"
+            or self.api_port <= 1024
+            or self.api_port == 8000
+            or self.api_public_health
+            or not self.api_auth_enabled
+            or not self.lake_enabled
+            or not self.health_ingestion_enabled
+            or not self.health_synthetic_only
+            or self.playground_enabled
+            or self.lake_volume_uuid is None
+        ):
+            raise ValueError(
+                "Internal synthetic storage requires an isolated authenticated runtime."
+            )
         for value in self.cors_origins:
             origin = urlsplit(value)
             if (

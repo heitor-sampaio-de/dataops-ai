@@ -16,8 +16,12 @@ from uuid import UUID
 
 import httpx
 
-from dataops_ai.config.settings import Settings
-from dataops_ai.lake.preflight import StorageUnavailable, preflight
+from dataops_ai.config.settings import INTERNAL_SYNTHETIC_DB, Settings
+from dataops_ai.lake.preflight import (
+    StorageUnavailable,
+    internal_synthetic_preflight,
+    preflight,
+)
 from dataops_ai.resilience import (
     State,
     StateUnavailable,
@@ -38,7 +42,7 @@ def failure_code(error: OSError) -> str:
     return "STORAGE_IO_FAILURE" if error.errno in IO_CODES else "filesystem_unavailable"
 
 
-def bounded_probe(identity: UUID, mount: Path) -> None:
+def bounded_probe(identity: UUID, mount: Path, *, internal: bool = False) -> None:
     directory = state_directory()
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     validate_owner(directory.lstat(), directory=True)
@@ -59,6 +63,7 @@ def bounded_probe(identity: UUID, mount: Path) -> None:
                     "dataops_ai.lake.operations",
                     str(identity),
                     str(mount),
+                    *(["internal-synthetic"] if internal else []),
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=output,
@@ -100,6 +105,36 @@ def worker_slot() -> Iterator[None]:
 
 def require_storage(settings: Settings, *, record_failure: bool = True) -> None:
     backend = os.environ.get("DATAOPS_LAKE_BACKEND", "rustfs")
+    if settings.lake_storage_profile == "internal-synthetic":
+        if (
+            backend != "rustfs"
+            or settings.lake_volume_uuid is None
+            or state_directory() != settings.lake_mount / "state"
+        ):
+            raise StorageUnavailable(
+                "internal_synthetic_configuration_invalid", "internal"
+            )
+        identity = settings.lake_volume_uuid
+        internal_endpoint = os.getenv("DATAOPS_LAKE_S3_ENDPOINT", "")
+        if not internal_endpoint or urlsplit(internal_endpoint).port in (None, 19090):
+            raise StorageUnavailable(
+                "internal_synthetic_configuration_invalid", "internal"
+            )
+        guarded_probe(
+            lambda: bounded_probe(identity, settings.lake_mount, internal=True),
+            "storage_probe_timeout",
+            record_failure=record_failure,
+        )
+        guarded_probe(
+            lambda: probe_rustfs(
+                internal_endpoint, os.environ.get("DATAOPS_LAKE_S3_CA")
+            ),
+            RUSTFS_OUTAGE,
+            record_failure=record_failure,
+        )
+        return
+    if settings.db_name == INTERNAL_SYNTHETIC_DB:
+        raise StorageUnavailable("internal_synthetic_configuration_invalid", "internal")
     if backend == "restore":
         from dataops_ai.lake.restored_storage import RestoredStore
 
@@ -223,7 +258,10 @@ def guarded_probe(
 
 def probe_main() -> int:
     try:
-        preflight(UUID(sys.argv[1]), Path(sys.argv[2]))
+        if sys.argv[3:] == ["internal-synthetic"]:
+            internal_synthetic_preflight(UUID(sys.argv[1]), Path(sys.argv[2]))
+        else:
+            preflight(UUID(sys.argv[1]), Path(sys.argv[2]))
     except StorageUnavailable as exc:
         print(json.dumps(exc.code))
         return 1

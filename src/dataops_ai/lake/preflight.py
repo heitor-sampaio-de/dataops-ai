@@ -3,6 +3,7 @@
 import errno
 import os
 import plistlib
+import re
 import shutil
 import stat
 import subprocess
@@ -179,3 +180,51 @@ def docker_vm_capacity() -> Capacity:
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         raise StorageUnavailable("capacity_unavailable", "docker_vm") from None
     return check_capacity("docker_vm", available)
+
+
+INTERNAL_SYNTHETIC_LIMIT = 512 * 1024**2
+
+
+def validate_internal_volume(metadata: Mapping[str, object], expected: UUID) -> None:
+    if (
+        metadata.get("MountPoint") != str(INTERNAL)
+        or str(metadata.get("VolumeUUID", "")).casefold() != str(expected)
+        or metadata.get("Internal") is not True
+        or metadata.get("FilesystemType") != "apfs"
+    ):
+        raise StorageUnavailable("internal_volume_identity_mismatch", "internal")
+    if metadata.get("Encryption") is not True or metadata.get("FileVault") is not True:
+        raise StorageUnavailable("encryption_not_verified", "internal")
+
+
+def internal_synthetic_preflight(expected: UUID, root: Path) -> None:
+    if root.parent != Path("/private/tmp") or not re.fullmatch(
+        r"dataops-internal-qualification-[a-f0-9]{16}", root.name
+    ):
+        raise StorageUnavailable("storage_path_mismatch", "internal")
+    validate_internal_volume(disk_metadata(INTERNAL), expected)
+    device = INTERNAL.stat().st_dev
+    validate_directory(root, device)
+    validate_directory(root / "objects", device)
+    validate_directory(root / "query-tmp", device)
+    check_capacity("internal", shutil.disk_usage(root).free)
+    total = entries = 0
+    for directory in (root / "objects", root / "query-tmp"):
+
+        def failed(error: OSError) -> None:
+            raise error
+
+        for base, dirs, files in os.walk(directory, onerror=failed, followlinks=False):
+            for name in (*dirs, *files):
+                info = (Path(base) / name).lstat()
+                if info.st_dev != device or not (
+                    stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)
+                ):
+                    raise StorageUnavailable("storage_path_mismatch", "internal")
+                entries += 1
+                if stat.S_ISREG(info.st_mode):
+                    total += max(info.st_size, info.st_blocks * 512)
+                if entries > 20_000 or total > INTERNAL_SYNTHETIC_LIMIT:
+                    raise StorageUnavailable(
+                        "internal_storage_budget_exceeded", "internal"
+                    )
