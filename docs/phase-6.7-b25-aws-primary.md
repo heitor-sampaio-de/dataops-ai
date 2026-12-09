@@ -118,6 +118,31 @@ manifest cannot advance the committed checkpoint. The private production
 endpoint, complete boot with external storage unavailable, scheduled backup
 freshness, alert delivery and operator/device sign-off remain open.
 
+## Operational closure attempt
+
+The approved dataopsai credential source was rejected by STS
+(`InvalidClientTokenId`). AWS MCP independently reported invalid or expired
+authentication. The isolated broker could not mint its first role session.
+The scheduler therefore stopped before the seed snapshot and before starting
+Airflow. The disposable PostgreSQL container was released. This demonstrates
+failure before issuing workload credentials or publishing data. It does not
+measure rollover of a valid STS session, alert delivery, cadence or freshness.
+Resume those tests after the operator reauthorizes the same approved account
+using short-lived credentials. Keep the workload and source identities separate.
+
+A disposable PostgreSQL rehearsal confirmed random device UUIDs, rejection of
+enrollment-code replay and revoked device credentials, and absence of a
+synthetic display-name canary in the enrollment response and sampled API logs.
+The device credential is stored as a verifier. The display-name canary
+remained in plaintext in PostgreSQL after revocation, and the consumed
+challenge persisted. Current expiry and revocation enforce access boundaries
+without establishing a purge boundary. Keep metadata qualification open until
+display-name minimization and lifecycle limits are approved and verified.
+
+Stable revision 3ce08c2 and all 12 security checks were reconfirmed. The
+combined regression suite passed 348 tests with four skips. Previously
+exposed R2 credentials still require consumer-reviewed revocation.
+
 ## Next recommended steps
 
 - Qualify scheduled AWS backups across real consecutive slots, alert delivery,
